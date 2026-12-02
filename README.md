@@ -1,0 +1,49 @@
+# Money Manager
+
+A mobile-first, self-hosted personal finance tracker in one PHP file. Money Manager stores your finances in a private JSON file and runs without a database, a package manager, or a frontend build.
+
+## Screenshots
+
+Mobile screens shown with demo data.
+
+| Dashboard | Category picker | Statistics |
+| :---: | :---: | :---: |
+| [<img src="assets/screenshots/dashboard.jpg" width="230" alt="Mobile dashboard with a weekly calendar, wallet balance, and monthly expenses">](assets/screenshots/dashboard.jpg) | [<img src="assets/screenshots/category-picker.jpg" width="230" alt="Searchable category picker with colour-coded icons">](assets/screenshots/category-picker.jpg) | [<img src="assets/screenshots/statistics.jpg" width="230" alt="Statistics with income, expenses, a category breakdown, and a spending chart">](assets/screenshots/statistics.jpg) |
+
+## Features
+
+- Track income, expenses, and transfers across cash, cards, savings, credit, and crypto wallets. Use manual exchange rates to combine balances across currencies.
+- Create categories, labels, and notes. Attach receipt photos, search transaction history, and edit multiple entries at once.
+- Set recurring or date-range budgets with daily allowances and visual spending thresholds. Schedule one-off and recurring payments.
+- Review spending and income by category, wallet, and period. The phone-first interface has illustrated pickers, a weekly calendar, and light and dark themes.
+- Share a wallet through a revocable guest link. Import and export CSV, and download or restore a full JSON backup.
+- Use the app in English by default, or switch to Russian on the sign-in screen or under Settings. The language is remembered in the browser.
+
+Bank statements can be imported from CSV with column mapping and duplicate detection for repeat imports. Receipt text recognition is optional.
+
+## Start locally
+
+You need PHP 7.4 or newer. Use a currently supported PHP release for public hosting.
+
+1. Put `index.php` in a folder and run the following command from that folder.
+
+   ```sh
+   php -S 127.0.0.1:8080 index.php
+   ```
+
+2. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and create an owner password of at least 10 characters.
+3. Add a wallet with its currency and opening balance, then start recording transactions.
+
+The first person to complete setup becomes the owner. Set the password before making a fresh installation publicly reachable. Use HTTPS with a production PHP web server.
+
+## Storage and backups
+
+The app creates `finances.json` in an installation-specific private directory next to the web root. To choose another location, set `MONEY_MANAGER_DATA` to an absolute path outside the web root. The PHP process needs permission to create or write to that directory. The owner can view the exact path under **Settings → Data → Storage location**.
+
+Download a backup under **Settings → Data**. A backup includes wallets, transactions, receipt photos, budgets, schedules, and app settings. The owner password and guest links belong to the installation. Keep your finance and backup files out of source control.
+
+For optional server-side receipt recognition, set `MONEY_MANAGER_TESSERACT` to the absolute path of a Tesseract executable. Set `MONEY_MANAGER_OCR_LANG` to an installed Tesseract language code or list, such as `eng+lav`.
+
+## License and credits
+
+Money Manager is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). It includes the stylesheet and selected interface utilities and icon artwork from [openGym](https://github.com/DuarteSantos8/openGym/tree/e4a68a9), copyright © 2026 Duarte Santos. The running app links to its corresponding single-file source.
