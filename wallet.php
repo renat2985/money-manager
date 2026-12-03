@@ -700,6 +700,16 @@ const LATVIAN_CATEGORIES = [
     'food'=>'Pārtika', 'dining'=>'Ēšana ārpus mājām', 'transport'=>'Transports', 'home'=>'Mājokļa izdevumi',
     'shopping'=>'Iepirkšanās', 'health'=>'Veselība', 'fun'=>'Izklaide', 'pay'=>'Alga', 'other'=>'Citi',
 ];
+const CATEGORY_ICONS = [
+    'tag'=>'Label', 'basket'=>'Groceries', 'cup'=>'Dining', 'car'=>'Transport', 'home'=>'Home expenses',
+    'bag'=>'Shopping', 'heart'=>'Health', 'spark'=>'Entertainment', 'wallet'=>'Money', 'card'=>'Card',
+    'plane'=>'Travel', 'gift'=>'Gifts', 'leaf'=>'Miscellaneous',
+    'bolt'=>'Electricity', 'droplet'=>'Water', 'phone'=>'Phone and internet', 'subscription'=>'Subscriptions',
+    'cutlery'=>'Restaurants', 'wrench'=>'Repairs', 'paw'=>'Pets', 'family'=>'Family and children',
+    'book'=>'Education', 'pill'=>'Pharmacy', 'dumbbell'=>'Fitness', 'shirt'=>'Clothing', 'briefcase'=>'Work',
+    'train'=>'Public transport', 'fuel'=>'Fuel', 'bike'=>'Cycling', 'devices'=>'Electronics',
+    'shield'=>'Insurance', 'receipt'=>'Taxes and fees', 'savings'=>'Savings',
+];
 
 function language(): string
 {
@@ -1399,7 +1409,7 @@ function categoryRecord(array $in): array
     requireInput($name !== '', 'Введите название категории.');
     $type = pick(field($in, 'type'), ['expense','income','both'], 'Выберите тип категории.');
     $color = pick(field($in, 'color'), COLORS, 'Выберите цвет.');
-    $icon = pick(field($in, 'icon'), ['tag','basket','cup','car','home','bag','heart','spark','wallet','card','plane','gift','leaf'], 'Выберите значок.');
+    $icon = pick(field($in, 'icon'), array_keys(CATEGORY_ICONS), 'Выберите значок.');
     return compact('name','type','color','icon');
 }
 
@@ -7580,6 +7590,25 @@ const russian = {
   "Custom range": "Свой период",
   "Label": "Метка",
   "Groceries": "Продукты",
+  "Electricity": "Электричество",
+  "Water": "Вода",
+  "Phone and internet": "Связь и интернет",
+  "Subscriptions": "Подписки",
+  "Restaurants": "Рестораны",
+  "Repairs": "Ремонт",
+  "Pets": "Питомцы",
+  "Family and children": "Семья и дети",
+  "Education": "Образование",
+  "Pharmacy": "Аптека",
+  "Fitness": "Спорт и фитнес",
+  "Clothing": "Одежда",
+  "Work": "Работа",
+  "Public transport": "Общественный транспорт",
+  "Fuel": "Топливо",
+  "Cycling": "Велосипед",
+  "Electronics": "Электроника",
+  "Insurance": "Страхование",
+  "Taxes and fees": "Налоги и сборы",
   "Dining": "Кафе",
   "Transport": "Транспорт",
   "Home expenses": "Дом",
@@ -7959,6 +7988,25 @@ const latvian = {
   "Custom range": "Pielāgots periods",
   "Label": "Atzīme",
   "Groceries": "Pārtika",
+  "Electricity": "Elektrība",
+  "Water": "Ūdens",
+  "Phone and internet": "Sakari un internets",
+  "Subscriptions": "Abonementi",
+  "Restaurants": "Restorāni",
+  "Repairs": "Remonts",
+  "Pets": "Mājdzīvnieki",
+  "Family and children": "Ģimene un bērni",
+  "Education": "Izglītība",
+  "Pharmacy": "Aptieka",
+  "Fitness": "Sports un fitness",
+  "Clothing": "Apģērbs",
+  "Work": "Darbs",
+  "Public transport": "Sabiedriskais transports",
+  "Fuel": "Degviela",
+  "Cycling": "Velobraukšana",
+  "Electronics": "Elektronika",
+  "Insurance": "Apdrošināšana",
+  "Taxes and fees": "Nodokļi un nodevas",
   "Dining": "Ēšana ārpus mājām",
   "Transport": "Transports",
   "Home expenses": "Mājokļa izdevumi",
@@ -8327,7 +8375,7 @@ const colorNames = [t("Lime"),t("Blue"),t("Orange"),t("Purple"),t("Pink"),t("Red
 const typeNames = {expense:t("Expense"),income:t("Income"),transfer:t("Transfer"),both:t("Income and expenses")};
 const kinds = {card:t("Card"),cash:t("Cash"),savings:t("Savings"),credit:t("Credit"),crypto:t("Crypto wallet")};
 const periods = {once:t("Once"),weekly:t("Weekly"),monthly:t("Monthly"),yearly:t("Yearly"),custom:t("Custom range")};
-const categoryIcons = {tag:t("Label"),basket:t("Groceries"),cup:t("Dining"),car:t("Transport"),home:t("Home expenses"),bag:t("Shopping"),heart:t("Health"),spark:t("Entertainment"),wallet:t("Money"),card:t("Card"),plane:t("Travel"),gift:t("Gifts"),leaf:t("Miscellaneous")};
+const categoryIconChoices = Object.entries(<?= jsonText(CATEGORY_ICONS) ?>).map(([id,label])=>({id,label:t(label)}));
 const aliases = {home:'house',settings:'gear',search:'magnifier',back:'chevronLeft',next:'chevronRight',close:'xmark',spark:'sparkles'};
 const financeIcons = {
   grip:'<path d="M9 6h.01m6 0h.01M9 12h.01m6 0h.01M9 18h.01m6 0h.01" stroke-width="2.7"/>',
@@ -8348,6 +8396,23 @@ const financeIcons = {
   receipt:'<path d="M6 4.5h12v15l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4-2 1.4zm3.3 4.6h5.4m-5.4 3.7h5.4"/>',
   incoming:'<path d="M17.5 6.5 6.5 17.5m0-7.5v7.5H14"/>',
   outgoing:'<path d="m6.5 17.5 11-11m-7.5 0h7.5V14"/>',
+  bolt:'<path d="m13.5 3-8 10h5.3l-.3 8 8-10h-5.3z"/>',
+  droplet:'<path d="M12 3.2c3.5 4 6.3 7 6.3 10.2a6.3 6.3 0 0 1-12.6 0c0-3.2 2.8-6.2 6.3-10.2Z"/><path d="M9 14.4a3 3 0 0 0 2.7 2.7"/>',
+  phone:'<rect x="6.5" y="3.5" width="11" height="17" rx="2.4"/><path d="M10.5 6.3h3m-1.6 11.4h.2"/>',
+  subscription:'<rect x="3.5" y="5.8" width="17" height="12.4" rx="2.7"/><path d="m10.5 9.2 4.5 2.8-4.5 2.8z"/>',
+  cutlery:'<path d="M5 4v5a2.5 2.5 0 0 0 5 0V4M7.5 4v16m10 0V4c-2.1 1-3.5 3.8-3.5 7v2h3.5"/>',
+  wrench:'<path d="M20 6.8a4.6 4.6 0 0 1-5.7 5.7l-6.7 6.7a2 2 0 0 1-2.8-2.8l6.7-6.7a4.6 4.6 0 0 1 5.7-5.7l-2.6 2.6 2.8 2.8z"/>',
+  paw:'<path d="M12 12.5c2.2 0 5.9 3.1 5.9 5.2 0 1.5-1.3 2.3-2.6 1.9-1.3-.4-2.1-1-3.3-1s-2 .6-3.3 1c-1.3.4-2.6-.4-2.6-1.9 0-2.1 3.7-5.2 5.9-5.2Z"/><circle cx="5.4" cy="10.8" r="1.5"/><circle cx="9.5" cy="6.8" r="1.7"/><circle cx="14.5" cy="6.8" r="1.7"/><circle cx="18.6" cy="10.8" r="1.5"/>',
+  family:'<circle cx="9" cy="7.8" r="3"/><circle cx="17.4" cy="10.4" r="2.2"/><path d="M3.3 19v-1.6a4.2 4.2 0 0 1 4.2-4.2h3a4.2 4.2 0 0 1 4.2 4.2V19m1.9-4.2h1.2a3.1 3.1 0 0 1 3.1 3.1V19"/>',
+  book:'<path d="M12 6.4C10 4.8 7 4.5 3.5 5.4v13c3.5-.9 6.5-.6 8.5 1 2-1.6 5-1.9 8.5-1v-13c-3.5-.9-6.5-.6-8.5 1Zm0 0v13"/>',
+  pill:'<rect x="4" y="8" width="16" height="8" rx="4" transform="rotate(-45 12 12)"/><path d="m9.2 9.2 5.6 5.6"/>',
+  dumbbell:'<path d="M8.2 12h7.6M3.5 10v4m17-4v4M5.5 8h2.7v8H5.5zm10.3 0h2.7v8h-2.7z"/>',
+  shirt:'<path d="m8.6 4.2-5 2.7 1.7 4.5 2.3-.8v9h8.8v-9l2.3.8 1.7-4.5-5-2.7c-.7 2.6-6.1 2.6-6.8 0Z"/>',
+  briefcase:'<rect x="3.4" y="8" width="17.2" height="11" rx="2.2"/><path d="M9 8V5.8h6V8M3.4 12.1h17.2m-8.6-1.1v2.2"/>',
+  train:'<rect x="5.6" y="3.8" width="12.8" height="14.5" rx="3.4"/><path d="M5.6 11.8h12.8M12 4v7.8m-4.2 6.4-1.6 2m10-2 1.6 2M9.3 15.1h.1m5.2 0h.1"/>',
+  fuel:'<path d="M4 20h10M5.5 20V5.4A1.4 1.4 0 0 1 6.9 4h4.2a1.4 1.4 0 0 1 1.4 1.4V20m-7-10.5h7m0 3h1.9a1.7 1.7 0 0 1 1.7 1.7v2.2a1.8 1.8 0 0 0 3.6 0V9.2l-3.1-3m3.1 4.4h-1.5l-1.5-1.5"/>',
+  bike:'<circle cx="5.7" cy="16" r="3.3"/><circle cx="18.3" cy="16" r="3.3"/><path d="m5.7 16 3.5-6.1 3.2 6.1h-6.7m6.7 0 3-6.2m2.9 6.2-3.5-8h2.5m-9.5 0h2.3"/>',
+  devices:'<path d="M12.4 15.5H5.2a1.6 1.6 0 0 1-1.6-1.6V6.2a1.6 1.6 0 0 1 1.6-1.6h12.2a1.6 1.6 0 0 1 1.6 1.6v1.4m-8.4 8v3.8m-3 0h4.6"/><rect x="14" y="9" width="6.8" height="10.7" rx="1.5"/><path d="M17.3 17.4h.2"/>',
 };
 const walletGlyph={card:'card',cash:'cash',savings:'savings',credit:'card',crypto:'coin'};
 const entryTypes = {
@@ -9702,7 +9767,7 @@ function categoryForm(id) {
   form(id?t("Change category"):t("New category"),'category',id,
     fLabel(t("Name"),textField('name',c?categoryName(c):'','maxlength="64" required'))
     + fLabel(t("Type"),choose('type',choices(typeNames).filter(x=>x.id!=='transfer'),c?.type || 'expense'))
-    + `<div class="mm-grid2">${fLabel(t("Colour"),choose('color',colorChoices,c?.color || 'brand'))}${fLabel(t("Icon"),choose('icon',choices(categoryIcons),c?.icon || 'tag'))}</div>`);
+    + `<div class="mm-grid2">${fLabel(t("Colour"),choose('color',colorChoices,c?.color || 'brand'))}${fLabel(t("Icon"),choose('icon',categoryIconChoices,c?.icon || 'tag'))}</div>`);
 }
 function budgetPicker(name,title,items,active) {
   return fLabel(title,`<span class="mm-picker" data-picker-name="${name}" data-multiple data-picker-options="${esc(JSON.stringify(items))}">

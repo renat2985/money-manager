@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.1 · 2026-12-03
+
+- Added 20 category icons, including subscriptions, utilities, pets, education, public transport, and savings.
+
 ## v1.2.0 · 2026-12-03
 
 - Added a Latvian interface, including built-in category names and server messages.
