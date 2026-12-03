@@ -8,11 +8,23 @@ A mobile-first personal finance tracker with wallets, budgets, interactive stati
 
 ## Screenshots
 
-Mobile screens shown with demo data.
+Mobile screens shown with demo data. Click any screenshot to open the full-size image (828 × 1792).
 
-| Dashboard | Category picker | Statistics |
+| Dashboard | Budgets | Statistics |
 | :---: | :---: | :---: |
-| [<img src="assets/screenshots/dashboard.jpg" width="230" alt="Mobile dashboard with a weekly calendar, wallet balance, and monthly expenses">](assets/screenshots/dashboard.jpg) | [<img src="assets/screenshots/category-picker.jpg" width="230" alt="Searchable category picker with colour-coded icons">](assets/screenshots/category-picker.jpg) | [<img src="assets/screenshots/statistics.jpg" width="230" alt="Statistics with income, expenses, a category breakdown, and a spending chart">](assets/screenshots/statistics.jpg) |
+| [<img src="assets/screenshots/dashboard.jpg" width="230" alt="Weekly calendar, wallet balance, and monthly expenses">](assets/screenshots/dashboard.jpg) | [<img src="assets/screenshots/budgets.jpg" width="230" alt="Spending limits with three different progress states">](assets/screenshots/budgets.jpg) | [<img src="assets/screenshots/statistics.jpg" width="230" alt="Income, expenses, key figures, and cash flow">](assets/screenshots/statistics.jpg) |
+
+| New transaction | Category picker | Transaction history |
+| :---: | :---: | :---: |
+| [<img src="assets/screenshots/new-transaction.jpg" width="230" alt="Expense form with amount, date, and labels">](assets/screenshots/new-transaction.jpg) | [<img src="assets/screenshots/category-picker.jpg" width="230" alt="Searchable category picker with colour-coded icons">](assets/screenshots/category-picker.jpg) | [<img src="assets/screenshots/transactions.jpg" width="230" alt="Search, filters, and transaction labels">](assets/screenshots/transactions.jpg) |
+
+| Spending by category | Calendar and labels | Wallets |
+| :---: | :---: | :---: |
+| [<img src="assets/screenshots/category-breakdown.jpg" width="230" alt="Category breakdown with a ring chart and spending bars">](assets/screenshots/category-breakdown.jpg) | [<img src="assets/screenshots/spending-calendar.jpg" width="230" alt="Spending calendar and expense totals by label">](assets/screenshots/spending-calendar.jpg) | [<img src="assets/screenshots/wallets.jpg" width="230" alt="Cards, cash, and savings with their balances">](assets/screenshots/wallets.jpg) |
+
+| Shared wallet | Scheduled payments |  |
+| :---: | :---: | :---: |
+| [<img src="assets/screenshots/sharing.jpg" width="230" alt="Household wallet with view-only and edit permissions">](assets/screenshots/sharing.jpg) | [<img src="assets/screenshots/scheduled.jpg" width="230" alt="Upcoming and recurring transactions">](assets/screenshots/scheduled.jpg) |  |
 
 ## Features
 
