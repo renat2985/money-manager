@@ -1,6 +1,10 @@
 # Money Manager
 
-A mobile-first, self-hosted personal finance tracker in one PHP file. Money Manager keeps financial data in private JSON files. The app needs no package manager or frontend build.
+[<img src="assets/banner.png" width="100%" alt="Money Manager, a self-hosted personal finance tracker with wallets, budgets, and family sharing">](https://myworld.lv/en.html)
+
+**[Website](https://myworld.lv/en.html) · [Hosted app](https://myworld.lv/wallet.php?lang=en) · [Self-hosting](#self-hosting) · [Downloads](https://github.com/renat2985/money-manager/releases) · [Changelog](CHANGELOG.md)**
+
+A mobile-first personal finance tracker with wallets, budgets, interactive statistics, and wallet sharing. For your own server, the entire app fits in one `wallet.php` file and stores data in private JSON files.
 
 ## Screenshots
 
@@ -22,20 +26,25 @@ Mobile screens shown with demo data.
 
 Bank statements can be imported from CSV with column mapping and duplicate detection for repeat imports. Receipt text recognition is optional.
 
-## Start locally
+## Self-hosting
 
-You need PHP 7.4 or newer. Use a currently supported PHP release for public hosting.
+Use a currently supported PHP release and HTTPS for public hosting.
 
-1. Upload `wallet.php` to a PHP-enabled host and open `/wallet.php` in your browser. To try it locally, put the file in a folder and run the following command from that folder.
+1. [Download `wallet.php`](https://github.com/renat2985/money-manager/releases/latest/download/wallet.php) from the latest release.
+2. Upload it to your PHP hosting and open `/wallet.php` in your browser. The PHP process needs permission to write to a private directory outside the web root.
+3. Create an owner password of at least 10 characters, then add your first wallet.
 
-   ```sh
-   php -S 127.0.0.1:8080 wallet.php
-   ```
+The first person to complete setup becomes the owner. Complete this step before exposing a fresh copy publicly. See [Storage and backups](#storage-and-backups) for the private directory and import options.
 
-2. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and create an owner password of at least 10 characters.
-3. Add a wallet with its currency and opening balance, then start recording transactions.
+### Try it locally
 
-The first person to complete setup becomes the owner. Set the password before making a fresh installation publicly reachable. Use HTTPS with a production PHP web server.
+```sh
+git clone https://github.com/renat2985/money-manager.git
+cd money-manager
+php -S 127.0.0.1:8080 wallet.php
+```
+
+Open [http://127.0.0.1:8080/wallet.php](http://127.0.0.1:8080/wallet.php). You can also run the same PHP command from a folder containing just the downloaded file.
 
 ## Multiple accounts
 
@@ -63,6 +72,10 @@ In single-user mode, the app creates `finances.json` in an installation-specific
 Download a backup under **Settings → Data**. A backup includes wallets, transactions, receipt photos, budgets, schedules, and app settings. The owner password and guest links belong to the installation. Keep your finance and backup files out of source control.
 
 For optional server-side receipt recognition, set `MONEY_MANAGER_TESSERACT` to the absolute path of a Tesseract executable. Set `MONEY_MANAGER_OCR_LANG` to an installed Tesseract language code or list, such as `eng+lav`.
+
+## Feedback and contributions
+
+Use [Issues](https://github.com/renat2985/money-manager/issues/new/choose) to report bugs or suggest features. See [Contributing](CONTRIBUTING.md) for what to include and [Security](SECURITY.md) for private vulnerability reports.
 
 ## License and credits
 

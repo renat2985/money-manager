@@ -1,0 +1,14 @@
+# Changelog
+
+## v1.0.0 · 2026-12-03
+
+First versioned release of the single-file app.
+
+- Personal and multi-account setups with private JSON storage.
+- Wallets, transfers, recurring payments and budgets with spending progress.
+- Interactive statistics, spending calendar, balance history and reports by label.
+- Shared wallets with view-only or edit access.
+- CSV import and export, JSON backups and receipt photos.
+- Mobile home-screen installation and English and Russian interfaces.
+
+The [latest release](https://github.com/renat2985/money-manager/releases/latest) contains the ready-to-upload `wallet.php` file.
