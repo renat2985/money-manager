@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.1 · 2026-12-03
+
+- Updated the browser favicon and phone home-screen icon to the green three-bar Money Manager mark.
+
 ## v1.1.0 · 2026-12-03
 
 - Administrators can set a new password for another account from Settings → Accounts. This requires the administrator's current password and signs out the selected user on all devices.
