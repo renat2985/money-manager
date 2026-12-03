@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.1.0 · 2026-12-03
+
+- Administrators can set a new password for another account from Settings → Accounts. This requires the administrator's current password and signs out the selected user on all devices.
+- The README includes eleven high-resolution screenshots and a sharper project banner.
+
 ## v1.0.0 · 2026-12-03
 
 First versioned release of the single-file app.

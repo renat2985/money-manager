@@ -831,6 +831,8 @@ function message(string $russian): string
         'Режим аккаунтов изменился. Обновите страницу.' => 'Account mode has changed. Reload the page.',
         'Раздел доступен только администратору.' => 'This section is only available to the administrator.',
         'Выберите аккаунт для удаления.' => 'Choose an account to delete.',
+        'Выберите аккаунт пользователя для смены пароля.' => 'Choose a user account to reset the password.',
+        'Введённые пароли не совпадают.' => 'The new passwords do not match.',
         'Регистрация сейчас закрыта.' => 'Registration is currently closed.',
         'Общие аккаунты сейчас отключены.' => 'Multi-account access is currently off.',
     ];
@@ -1878,6 +1880,21 @@ function signInAccount(array $account): void
     $_SESSION['account'] = [$account['id'], hash('sha256', $account['password'])];
 }
 
+function newAccountPassword($password): string
+{
+    requireInput(is_string($password) && strlen($password) <= 72 && strpos($password, "\0") === false
+        && preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
+    return $password;
+}
+
+function verifyCurrentAccountPassword(array $account, array $input): void
+{
+    accountRate('change-password', 15);
+    $current = $input['current'] ?? '';
+    requireInput(is_string($current) && strlen($current) <= 72 && strpos($current, "\0") === false
+        && password_verify($current, $account['password']), 'Текущий пароль неверен.');
+}
+
 function accountAuthentication(string $action, array $input): array
 {
     accountRate($action, $action === 'register' ? 8 : 20);
@@ -1887,8 +1904,7 @@ function accountAuthentication(string $action, array $input): array
         'Проверьте длину и формат полей.');
     if ($action === 'register') {
         $profile = accountProfile($input);
-        requireInput(preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
-        $account = ['id'=>uid(), 'password'=>password_hash($password, PASSWORD_DEFAULT)] + $profile;
+        $account = ['id'=>uid(), 'password'=>password_hash(newAccountPassword($password), PASSWORD_DEFAULT)] + $profile;
         withAccountRegistry(function (array &$registry) use ($account): void {
             requireInput($registry['open'], 'Регистрация сейчас закрыта.');
             requireInput(accountByUsername($registry, $account['username']) === null, 'Этот логин уже занят.');
@@ -1909,14 +1925,8 @@ function accountAuthentication(string $action, array $input): array
 
 function updateAccountPassword(array $account, array $input): array
 {
-    accountRate('change-password', 15);
-    $current = $input['current'] ?? '';
-    $password = $input['password'] ?? '';
-    requireInput(is_string($current) && strlen($current) <= 72 && strpos($current, "\0") === false
-        && password_verify($current, $account['password']), 'Текущий пароль неверен.');
-    requireInput(is_string($password) && strlen($password) <= 72 && strpos($password, "\0") === false
-        && preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
-    $hash = password_hash($password, PASSWORD_DEFAULT);
+    verifyCurrentAccountPassword($account, $input);
+    $hash = password_hash(newAccountPassword($input['password'] ?? ''), PASSWORD_DEFAULT);
     withAccountRegistry(function (array &$registry) use ($account, $hash): void {
         $id = $account['id'];
         requireInput(accountEnabled($registry, $id) && $registry['accounts'][$id]['password'] === $account['password'], 'Сессия истекла. Обновите страницу.');
@@ -1925,6 +1935,25 @@ function updateAccountPassword(array $account, array $input): array
     $account['password'] = $hash;
     signInAccount($account);
     return $account;
+}
+
+function resetAccountPassword(array $administrator, string $id, array $input): void
+{
+    verifyCurrentAccountPassword($administrator, $input);
+    $password = newAccountPassword($input['password'] ?? '');
+    requireInput($password === ($input['confirmation'] ?? null), 'Введённые пароли не совпадают.');
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    withAccountRegistry(function (array &$registry) use ($administrator, $id, $hash): void {
+        $admin = $administrator['id'];
+        if ($registry['admin'] !== $admin || !accountEnabled($registry, $admin)
+            || $registry['accounts'][$admin]['password'] !== $administrator['password']) {
+            throw new AccountUnavailable();
+        }
+        requireInput($id !== $admin && isset($registry['accounts'][$id]) && empty($registry['accounts'][$id]['deleting']),
+            'Выберите аккаунт пользователя для смены пароля.');
+        // Sessions are bound to the old password hash and stop authenticating after this write.
+        $registry['accounts'][$id]['password'] = $hash;
+    });
 }
 
 function sharedGrant(array $state, string $hash): ?array
@@ -2067,12 +2096,14 @@ function accountRequest(string $action, string $method, array $input, array $con
         session_regenerate_id(true);
         respond(['accounts'=>true,'registrationOpen'=>$config['open'],'role'=>'login','setup'=>false]);
     }
-    if ($method === 'POST' && in_array($action, ['siteSettings','deleteAccount'], true)) {
+    if ($method === 'POST' && in_array($action, ['siteSettings','deleteAccount','resetAccountPassword'], true)) {
         if ($account['id'] !== $config['admin'] || $workspace !== '') {
             respond(['code'=>'forbidden','error'=>'Раздел доступен только администратору.'], 403);
         }
         if ($action === 'siteSettings') {
             updateAccountSetting($account['id'], openAccountSetting($input));
+        } elseif ($action === 'resetAccountPassword') {
+            resetAccountPassword($account, rowId($input), $input);
         } else {
             deleteAccount($account['id'], rowId($input));
         }
@@ -2191,7 +2222,7 @@ if (isset($_GET['api'])) {
             } else {
                 [$role,$scope,$canEdit] = $account ? ['owner','',true] : role($state);
             }
-            $accountAuth = $account && !$share && in_array($action, ['login','register','password','siteSettings','deleteAccount'], true);
+            $accountAuth = $account && !$share && in_array($action, ['login','register','password','siteSettings','deleteAccount','resetAccountPassword'], true);
             $extra = [];
             if ($action === 'ocr' && $method === 'POST' && $canEdit && ocrPath() !== '') {
                 return ['ocrRequest'=>field($input, 'receipt', 450_000)];
@@ -7639,6 +7670,11 @@ const russian = {
   "The photo will be attached. Enter the amount and date yourself.": "Фото будет прикреплено. Сумма и дата требуют ручного ввода.",
   "Current password": "Текущий пароль",
   "New password": "Новый пароль",
+  "Set a new password": "Задать новый пароль",
+  "Your administrator password": "Ваш пароль администратора",
+  "Confirm new password": "Повторите новый пароль",
+  "The user will be signed out on all devices and will need the new password to sign in again.": "Пользователь выйдет из аккаунта на всех устройствах. Для повторного входа потребуется новый пароль.",
+  "User password updated.": "Пароль пользователя изменён.",
   "Link copied.": "Ссылка скопирована.",
   "Copy the selected link.": "Скопируйте выделенную ссылку.",
   "Delete transaction?": "Удалить операцию?",
@@ -8820,8 +8856,9 @@ function accountsPage() {
   const members=accounts.map(account=>{
     const subtitle=account.username+(account.admin?' · '+t('Administrator'):account.deleting?' · '+t('Deletion pending'):'');
     return account.admin?row('shield','brand',account.name,subtitle)
-      :`<div class="mm-row"><span class="mm-grow"><span>${esc(account.name)}</span><span class="mm-meta">${esc(subtitle)}</span></span>
-      ${btn(t('Delete'), 'deleteAccountForm', account.id,'danger sm')}</div>`;
+      :account.deleting?`<div class="mm-row"><span class="mm-grow"><span>${esc(account.name)}</span><span class="mm-meta">${esc(subtitle)}</span></span>
+      ${btn(t('Delete'), 'deleteAccountForm', account.id,'danger sm')}</div>`
+      :row('shield','violet',account.name,subtitle,'accountActions',account.id);
   });
   return pageHead(t('Accounts'),'',iconButton('back',t('Back to Settings'),'go','settings'))
     + `<section class="card mm-form"><div class="mm-card-head"><div class="mm-actions">${tile('shield','violet')}
@@ -8848,6 +8885,25 @@ function deleteAccountForm(id) {
   confirmForm(t('Delete account?'),
     t('Delete the account {name} and all its financial data?').replace('{name}',()=>account.name+' ('+account.username+')'),
     'deleteAccount',id,t('Delete account'));
+}
+function accountActions(id) {
+  const account=session.administration?.accounts.find(item=>item.id===id);
+  if (!account || account.admin || account.deleting) return;
+  showDialog(account.name,`<div class="mm-form"><p class="mm-hint">${esc(account.username)}</p>
+    ${btn(t('Change password'),'resetAccountPasswordForm',id,'tinted')}
+    ${btn(t('Delete account'),'deleteAccountForm',id,'danger')}</div>`);
+}
+function resetAccountPasswordForm(id) {
+  const account=session.administration?.accounts.find(item=>item.id===id);
+  if (!account || account.admin || account.deleting) return;
+  const passwordAttributes='type="password" minlength="10" maxlength="72" autocomplete="new-password" required';
+  form(t('Set a new password'),'resetAccountPassword',id,
+    `<p><strong>${esc(account.name)}</strong><span class="mm-meta">${esc(account.username)}</span></p>`
+    + fLabel(t('Your administrator password'),textField('current','','type="password" maxlength="72" autocomplete="current-password" required'))
+    + fLabel(t('New password'),textField('password','',passwordAttributes))
+    + fLabel(t('Confirm new password'),textField('confirmation','',passwordAttributes))
+    + `<p class="mm-hint">${t('The user will be signed out on all devices and will need the new password to sign in again.')}</p>`,
+    t('Change password'));
 }
 function categoriesPage() {
   return pageHead(t("Categories"),t("Income and expenses"),iconButton('back',t("Back to Settings"),'go','settings')
@@ -9424,6 +9480,8 @@ function showChartHistory(context) {
 const handlers={
   installApp,
   siteSettingsForm,
+  accountActions,
+  resetAccountPasswordForm,
   deleteAccountForm,
   toggleSignup:()=>{registering=!registering;renderLogin();},
   openShared:id=>location.assign(workspaceUrl(id)),
@@ -9789,6 +9847,7 @@ document.addEventListener('submit',async event=>{
     }
     if (result.token) showInvitation(result.token,result.readOnly);
     else if (action==='import') showToast(t("Imported: ")+result.imported+(skipped?t(" · transfers skipped: ")+skipped:''));
+    else if (action==='resetAccountPassword') showToast(t('User password updated.'));
     else if (!login && action!=='logout') showToast(t("Saved."));
   } catch (error) {
     errorEl.textContent=error.message;

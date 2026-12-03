@@ -62,7 +62,9 @@ Open [http://127.0.0.1:8080/wallet.php](http://127.0.0.1:8080/wallet.php). You c
 
 The first person to set up the app becomes its administrator. To open registration, sign in and go to **Settings → Accounts → Enable multi-account mode**. Choose your administrator username and display name. Your password and existing financial data carry over. The sign-in page now offers **Create account**.
 
-The administrator can see the number of registered accounts, change access, or delete an account and its financial data from **Settings → Accounts**. Turning the mode off pauses registration and sign-in for other accounts while keeping their data. The administrator signs in with the same username and password in either mode.
+The administrator can see the number of registered accounts and change registration access under **Settings → Accounts**. Select a user to change their password or delete their account and financial data. To change their password, enter your administrator password and confirm the new password. The user is signed out on all devices and needs the new password to sign in again.
+
+Turning multi-account mode off pauses registration and sign-in for other accounts while keeping their data. The administrator signs in with the same username and password in either mode.
 
 The app stores logins, password hashes, shared-wallet memberships, and sign-in limits in a private `accounts.json`. Each account's finances are stored in a separate JSON file. Users can change their password while signed in. Email verification and password recovery are currently unavailable.
 
