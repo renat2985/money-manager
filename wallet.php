@@ -819,6 +819,20 @@ function message(string $russian): string
         'Метка больше не используется.' => 'This label is no longer in use.',
         'Выберите права доступа по ссылке.' => 'Choose the link permissions.',
         'Доступ по ссылке разрешён только для просмотра.' => 'This link allows viewing only.',
+        'Используйте от 3 до 40 латинских букв, цифр, точек, дефисов или подчёркиваний для логина.' => 'Use 3 to 40 letters, numbers, dots, hyphens, or underscores for your username.',
+        'Введите имя длиной до 64 символов.' => 'Enter a name of up to 64 characters.',
+        'Этот логин уже занят.' => 'This username is already taken.',
+        'Неверный логин или пароль.' => 'Incorrect username or password.',
+        'Этот кошелёк уже принадлежит вам.' => 'You already own this wallet.',
+        'Общий кошелёк недоступен.' => 'This shared wallet is unavailable.',
+        'Аккаунт изменился. Обновите страницу.' => 'The account changed. Reload the page.',
+        'Хранилище аккаунтов заполнено.' => 'The account registry is full.',
+        'Укажите, открыт ли доступ к аккаунтам.' => 'Choose whether other accounts can access the app.',
+        'Режим аккаунтов изменился. Обновите страницу.' => 'Account mode has changed. Reload the page.',
+        'Раздел доступен только администратору.' => 'This section is only available to the administrator.',
+        'Выберите аккаунт для удаления.' => 'Choose an account to delete.',
+        'Регистрация сейчас закрыта.' => 'Registration is currently closed.',
+        'Общие аккаунты сейчас отключены.' => 'Multi-account access is currently off.',
     ];
     return $english[$russian] ?? $russian;
 }
@@ -839,7 +853,7 @@ header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
 if (isset($_GET['source'])) {
     header('Content-Type: text/plain; charset=UTF-8');
-    header('Content-Disposition: attachment; filename="index.php"');
+    header('Content-Disposition: attachment; filename="wallet.php"');
     readfile(__FILE__);
     exit;
 }
@@ -890,6 +904,7 @@ if (isset($_GET['app-icon'])) {
 }
 
 session_name('mm_session');
+ini_set('session.use_strict_mode', '1');
 session_set_cookie_params([
     'httponly'=>true, 'samesite'=>'Strict',
     'secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
@@ -904,6 +919,7 @@ final class InputError extends RuntimeException
         parent::__construct(message($text));
     }
 }
+final class AccountUnavailable extends RuntimeException {}
 
 function requireInput(bool $valid, string $message): void
 {
@@ -949,6 +965,15 @@ function storagePath(): string
     if (substr($filename, -5) !== '.json') {
         throw new RuntimeException('Invalid storage file name');
     }
+    return privateDirectory($dir) . '/' . $filename;
+}
+
+function privateDirectory(string $dir): string
+{
+    $root = realpath(($_SERVER['DOCUMENT_ROOT'] ?? '') ?: __DIR__);
+    if (!$root) {
+        throw new RuntimeException('Web root cannot be resolved');
+    }
     $target = $dir;
     while (!is_dir($target) && dirname($target) !== $target) {
         $target = dirname($target);
@@ -965,13 +990,55 @@ function storagePath(): string
     if (!$absolute || $absolute === $root || strpos($absolute, $root . '/') === 0) {
         throw new RuntimeException('Storage must be outside the document root');
     }
-    return $absolute . '/' . $filename;
+    return $absolute;
 }
 
 /** @return mixed */
-function withStore(callable $run)
+function withStore(callable $run, ?string $path = null)
 {
-    $path = storagePath();
+    return withPrivateJson($path ?? storagePath(), 'fresh', function (array &$state) use ($run) {
+        if (!isset($state['settings']['reportCardsVersion'])) {
+            $state['settings'] = reportPreferences([], $state['settings']) + $state['settings'];
+        }
+        return $run($state);
+    }, 'Хранилище заполнено. Освободите место, удалив ненужные фотографии.');
+}
+
+/** @return mixed */
+function withPrivateJson(string $path, callable $create, callable $run, string $fullMessage)
+{
+    return withPrivateLock($path, function () use ($path, $create, $run, $fullMessage) {
+        $exists = is_file($path);
+        $state = $exists ? json_decode((string) file_get_contents($path, false, null, 0, MAX_STORE + 1), true, 512, JSON_THROW_ON_ERROR) : $create();
+        if (!is_array($state) || ($state['schema'] ?? null) !== 1) {
+            throw new RuntimeException('Invalid storage schema');
+        }
+        $before = $state;
+        $result = $run($state);
+        if ($before !== $state || !$exists) {
+            $encoded = jsonText($state);
+            requireInput(strlen($encoded) <= MAX_STORE, $fullMessage);
+            $temporary = tempnam(dirname($path), '.saving-');
+            if ($temporary === false) {
+                throw new RuntimeException('Temporary file cannot be created');
+            }
+            try {
+                if (file_put_contents($temporary, $encoded) !== strlen($encoded) || !rename($temporary, $path)) {
+                    throw new RuntimeException('Atomic save failed');
+                }
+            } finally {
+                if (is_file($temporary)) {
+                    unlink($temporary);
+                }
+            }
+        }
+        return $result;
+    });
+}
+
+/** @return mixed */
+function withPrivateLock(string $path, callable $run)
+{
     if (is_link($path) || is_link($path . '.lock')) {
         throw new RuntimeException('Unexpected storage symlink');
     }
@@ -985,34 +1052,7 @@ function withStore(callable $run)
             if (!flock($lock, LOCK_EX)) {
                 throw new RuntimeException('Storage lock unavailable');
             }
-            $exists = is_file($path);
-            $state = $exists ? json_decode((string) file_get_contents($path, false, null, 0, MAX_STORE + 1), true, 512, JSON_THROW_ON_ERROR) : fresh();
-            if (!is_array($state) || ($state['schema'] ?? null) !== 1) {
-                throw new RuntimeException('Invalid storage schema');
-            }
-            if (!isset($state['settings']['reportCardsVersion'])) {
-                $state['settings'] = reportPreferences([], $state['settings']) + $state['settings'];
-            }
-            $before = $state;
-            $result = $run($state);
-            if ($before !== $state || !$exists) {
-                $encoded = jsonText($state);
-                requireInput(strlen($encoded) <= MAX_STORE, 'Хранилище заполнено. Освободите место, удалив ненужные фотографии.');
-                $temporary = tempnam(dirname($path), '.saving-');
-                if ($temporary === false) {
-                    throw new RuntimeException('Temporary file cannot be created');
-                }
-                try {
-                    if (file_put_contents($temporary, $encoded) !== strlen($encoded) || !rename($temporary, $path)) {
-                        throw new RuntimeException('Atomic save failed');
-                    }
-                } finally {
-                    if (is_file($temporary)) {
-                        unlink($temporary);
-                    }
-                }
-            }
-            return $result;
+            return $run();
         } finally {
             fclose($lock);
         }
@@ -1065,11 +1105,32 @@ function role(array $state): array
     return $invite ? ['guest', $invite['wallet'], !($invite['readOnly'] ?? false)] : ['login', '', false];
 }
 
-function publicState(array $state, string $role, string $scope): array
+function scopedCategories(array $state, string $wallet): array
+{
+    $allowed = array_fill_keys(array_keys(BUILTIN_CATEGORIES), true);
+    foreach ($state['transactions'] as $entry) {
+        if ($entry['wallet'] === $wallet && $entry['type'] !== 'transfer') {
+            $allowed[$entry['category']] = true;
+        }
+    }
+    foreach ($state['budgets'] as $budget) {
+        if (($budget['wallets'] ?? [$budget['wallet']]) === [$wallet]) {
+            foreach ($budget['categories'] ?? [$budget['category']] as $category) {
+                $allowed[$category] = true;
+            }
+        }
+    }
+    return array_intersect_key($state['categories'], $allowed);
+}
+
+function publicState(array $state, string $role, string $scope, bool $accountMode = false): array
 {
     unset($state['password'], $state['loginAttempts'], $state['setupHash']);
     if ($role === 'guest') {
         unset($state['settings']['appName']);
+        if ($accountMode) {
+            $state['categories'] = scopedCategories($state, $scope);
+        }
         $state['wallets'] = array_intersect_key($state['wallets'], [$scope=>true]);
         $state['transactions'] = array_filter($state['transactions'],
             fn($row) => $row['wallet'] === $scope && $row['type'] !== 'transfer');
@@ -1649,6 +1710,400 @@ function respond(array $body, int $status = 200): void
     exit;
 }
 
+function accountDirectory(): string
+{
+    return storagePath() . '.accounts';
+}
+
+function accountStore(string $id, string $admin): string
+{
+    if (!preg_match('/^[a-f0-9]{24}$/D', $id)) {
+        throw new RuntimeException('Invalid account identifier');
+    }
+    return $id === $admin ? storagePath() : accountDirectory() . '/account-' . $id . '.json';
+}
+
+function freshAccountRegistry(): array
+{
+    return ['schema'=>1, 'admin'=>'', 'open'=>false, 'accounts'=>[], 'shares'=>[], 'rate'=>[]];
+}
+
+function accountConfiguration(): array
+{
+    if (!is_file(accountDirectory() . '/accounts.json')) {
+        return ['admin'=>'', 'open'=>false];
+    }
+    return withAccountRegistry(fn(array $registry): array => ['admin'=>$registry['admin'], 'open'=>$registry['open']]);
+}
+
+function accountEnabled(array $registry, string $id): bool
+{
+    return isset($registry['accounts'][$id]) && empty($registry['accounts'][$id]['deleting'])
+        && ($registry['open'] || $id === $registry['admin']);
+}
+
+function accountProfile(array $input): array
+{
+    $username = strtolower(field($input, 'username', 40));
+    requireInput(preg_match('/^[a-z0-9][a-z0-9._-]{2,39}$/D', $username) === 1,
+        'Используйте от 3 до 40 латинских букв, цифр, точек, дефисов или подчёркиваний для логина.');
+    $name = field($input, 'displayName', 256);
+    requireInput(preg_match('/^[^\p{Cc}]{1,64}$/uD', $name) === 1, 'Введите имя длиной до 64 символов.');
+    return compact('username','name');
+}
+
+function openAccountSetting(array $input): bool
+{
+    $open = $input['open'] ?? null;
+    requireInput(is_bool($open), 'Укажите, открыт ли доступ к аккаунтам.');
+    return $open;
+}
+
+function initializeAdministrator(string $passwordHash, array $input): void
+{
+    $account = ['id'=>uid(), 'password'=>$passwordHash] + accountProfile($input);
+    $open = openAccountSetting($input);
+    withAccountRegistry(function (array &$registry) use ($account, $open): void {
+        requireInput($registry['admin'] === '', 'Режим аккаунтов изменился. Обновите страницу.');
+        $registry['admin'] = $account['id'];
+        $registry['accounts'][$account['id']] = $account;
+        $registry['open'] = $open;
+    });
+    unset($_SESSION['owner'], $_SESSION['invite']);
+    signInAccount($account);
+}
+
+function administratorOverview(string $admin): array
+{
+    return withAccountRegistry(function (array $registry) use ($admin): array {
+        requireInput($registry['admin'] === $admin, 'Раздел доступен только администратору.');
+        $accounts = [];
+        $count = 0;
+        foreach ($registry['accounts'] as $id => $account) {
+            $deleting = !empty($account['deleting']);
+            $count += $deleting ? 0 : 1;
+            $accounts[] = ['id'=>$id, 'name'=>$account['name'], 'username'=>$account['username'],
+                'admin'=>$id === $admin, 'deleting'=>$deleting];
+        }
+        return ['open'=>$registry['open'], 'count'=>$count, 'accounts'=>$accounts];
+    });
+}
+
+function updateAccountSetting(string $admin, bool $open): void
+{
+    withAccountRegistry(function (array &$registry) use ($admin, $open): void {
+        requireInput($registry['admin'] === $admin, 'Раздел доступен только администратору.');
+        $registry['open'] = $open;
+    });
+}
+
+function deleteAccount(string $admin, string $id): void
+{
+    withAccountRegistry(function (array &$registry) use ($admin, $id): void {
+        requireInput($registry['admin'] === $admin && $id !== $admin && isset($registry['accounts'][$id]),
+            'Выберите аккаунт для удаления.');
+        $registry['accounts'][$id]['deleting'] = true;
+        $registry['shares'] = array_filter($registry['shares'], fn(array $share): bool =>
+            $share['member_id'] !== $id && $share['owner_id'] !== $id);
+    });
+    $path = accountStore($id, $admin);
+    withPrivateLock($path, function () use ($path): void {
+        if (is_file($path) && !unlink($path)) {
+            throw new RuntimeException('Could not delete the account financial data');
+        }
+    });
+    withAccountRegistry(function (array &$registry) use ($id): void {
+        unset($registry['accounts'][$id]);
+    });
+}
+
+/** @return mixed */
+function withAccountRegistry(callable $run)
+{
+    return withPrivateJson(privateDirectory(accountDirectory()) . '/accounts.json', 'freshAccountRegistry', function (array &$registry) use ($run) {
+        if (!is_string($registry['admin'] ?? null) || !is_bool($registry['open'] ?? null)) {
+            throw new RuntimeException('Invalid account settings');
+        }
+        foreach (['accounts','shares','rate'] as $name) {
+            if (!isset($registry[$name]) || !is_array($registry[$name])) {
+                throw new RuntimeException('Invalid account registry');
+            }
+        }
+        return $run($registry);
+    }, 'Хранилище аккаунтов заполнено.');
+}
+
+function accountByUsername(array $registry, string $username): ?array
+{
+    foreach ($registry['accounts'] as $account) {
+        if ($account['username'] === $username) {
+            return $account;
+        }
+    }
+    return null;
+}
+
+function accountRate(string $action, int $limit): void
+{
+    $key = hash('sha256', $action . '|' . ($_SERVER['REMOTE_ADDR'] ?? ''));
+    $now = time();
+    $allowed = withAccountRegistry(function (array &$registry) use ($key, $now, $limit): bool {
+        $registry['rate'] = array_filter($registry['rate'], fn(array $row): bool => $row['expires'] > $now);
+        $bucket = $registry['rate'][$key] ?? ['expires'=>$now+600,'attempts'=>0];
+        if ($bucket['attempts'] >= $limit) {
+            return false;
+        }
+        $bucket['attempts']++;
+        $registry['rate'][$key] = $bucket;
+        return true;
+    });
+    if (!$allowed) {
+        respond(['error'=>'Слишком много попыток. Повторите вход через несколько минут.'], 429);
+    }
+}
+
+function signedInAccount(): ?array
+{
+    [$id, $proof] = $_SESSION['account'] ?? ['', ''];
+    if ($id === '' || $proof === '') {
+        return null;
+    }
+    $account = withAccountRegistry(fn(array $registry) => accountEnabled($registry, $id) ? $registry['accounts'][$id] : null);
+    return $account && hash_equals(hash('sha256', $account['password']), $proof) ? $account : null;
+}
+
+function signInAccount(array $account): void
+{
+    session_regenerate_id(true);
+    $_SESSION['account'] = [$account['id'], hash('sha256', $account['password'])];
+}
+
+function accountAuthentication(string $action, array $input): array
+{
+    accountRate($action, $action === 'register' ? 8 : 20);
+    $username = strtolower(field($input, 'username', 40));
+    $password = $input['password'] ?? '';
+    requireInput(is_string($password) && strlen($password) <= 72 && strpos($password, "\0") === false,
+        'Проверьте длину и формат полей.');
+    if ($action === 'register') {
+        $profile = accountProfile($input);
+        requireInput(preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
+        $account = ['id'=>uid(), 'password'=>password_hash($password, PASSWORD_DEFAULT)] + $profile;
+        withAccountRegistry(function (array &$registry) use ($account): void {
+            requireInput($registry['open'], 'Регистрация сейчас закрыта.');
+            requireInput(accountByUsername($registry, $account['username']) === null, 'Этот логин уже занят.');
+            $registry['accounts'][$account['id']] = $account;
+        });
+    } else {
+        $account = withAccountRegistry(function (array $registry) use ($username): ?array {
+            $candidate = accountByUsername($registry, $username);
+            return $candidate && accountEnabled($registry, $candidate['id']) ? $candidate : null;
+        });
+        // Keep password verification work comparable for existing and unknown usernames.
+        $valid = password_verify($password, $account['password'] ?? '$2y$10$KbQiBb49KN8YeKA3wW5HbeFzIehFs2xaSyypSm2/IaqZXUQ.8ha4e');
+        requireInput($account && $valid, 'Неверный логин или пароль.');
+    }
+    signInAccount($account);
+    return $account;
+}
+
+function updateAccountPassword(array $account, array $input): array
+{
+    accountRate('change-password', 15);
+    $current = $input['current'] ?? '';
+    $password = $input['password'] ?? '';
+    requireInput(is_string($current) && strlen($current) <= 72 && strpos($current, "\0") === false
+        && password_verify($current, $account['password']), 'Текущий пароль неверен.');
+    requireInput(is_string($password) && strlen($password) <= 72 && strpos($password, "\0") === false
+        && preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
+    $hash = password_hash($password, PASSWORD_DEFAULT);
+    withAccountRegistry(function (array &$registry) use ($account, $hash): void {
+        $id = $account['id'];
+        requireInput(accountEnabled($registry, $id) && $registry['accounts'][$id]['password'] === $account['password'], 'Сессия истекла. Обновите страницу.');
+        $registry['accounts'][$id]['password'] = $hash;
+    });
+    $account['password'] = $hash;
+    signInAccount($account);
+    return $account;
+}
+
+function sharedGrant(array $state, string $hash): ?array
+{
+    $grant = $state['invites'][$hash] ?? null;
+    return $grant && isset($state['wallets'][$grant['wallet']]) ? $grant : null;
+}
+
+function memberWorkspace(string $id, string $member): ?array
+{
+    return withAccountRegistry(function (array $registry) use ($id, $member): ?array {
+        $share = $registry['shares'][$id] ?? null;
+        return $share && $share['member_id'] === $member && accountEnabled($registry, $share['owner_id']) ? $share : null;
+    });
+}
+
+function verifyAccountScope(array $account, ?array $share): void
+{
+    withAccountRegistry(function (array $registry) use ($account, $share): void {
+        $id = $account['id'];
+        if (!accountEnabled($registry, $id) || $registry['accounts'][$id]['password'] !== $account['password']) {
+            throw new AccountUnavailable();
+        }
+        if ($share && (!$registry['open'] || !accountEnabled($registry, $share['owner_id'])
+            || ($registry['shares'][$share['id']] ?? null) !== $share)) {
+            throw new AccountUnavailable('workspace');
+        }
+    });
+}
+
+function joinAccountWallet(string $member, string $token, array $config): string
+{
+    requireInput($config['open'], 'Общие аккаунты сейчас отключены.');
+    if (preg_match('/^[a-f0-9]{48}$/D', $token)) {
+        $token = $config['admin'] . '.' . $token;
+    }
+    requireInput(preg_match('/^([a-f0-9]{24})\.([a-f0-9]{48})$/D', $token, $parts) === 1,
+        'Ссылка доступа недействительна или отозвана.');
+    $owner = $parts[1];
+    requireInput($owner !== $member, 'Этот кошелёк уже принадлежит вам.');
+    $path = accountStore($owner, $config['admin']);
+    requireInput(is_file($path), 'Ссылка доступа недействительна или отозвана.');
+    $hash = hash('sha256', $parts[2]);
+    $grant = withStore(function (array $state) use ($hash, $path): ?array {
+        requireInput(is_file($path), 'Ссылка доступа недействительна или отозвана.');
+        return sharedGrant($state, $hash);
+    }, $path);
+    requireInput($grant !== null, 'Ссылка доступа недействительна или отозвана.');
+    return withAccountRegistry(function (array &$registry) use ($member, $owner, $grant, $hash): string {
+        requireInput($registry['open'] && accountEnabled($registry, $member) && accountEnabled($registry, $owner),
+            'Общий кошелёк недоступен.');
+        $wallet = $grant['wallet'];
+        foreach ($registry['shares'] as $id => $share) {
+            if ($share['member_id'] === $member && $share['owner_id'] === $owner && $share['wallet_id'] === $wallet) {
+                $registry['shares'][$id]['grant_hash'] = $hash;
+                return $id;
+            }
+        }
+        $id = uid();
+        $registry['shares'][$id] = ['id'=>$id,'member_id'=>$member,'owner_id'=>$owner,'wallet_id'=>$wallet,'grant_hash'=>$hash];
+        return $id;
+    });
+}
+
+function accountWallets(string $member, string $admin): array
+{
+    $groups = withAccountRegistry(function (array $registry) use ($member): array {
+        $groups = [];
+        if (!$registry['open']) {
+            return $groups;
+        }
+        foreach ($registry['shares'] as $share) {
+            $owner = $share['owner_id'];
+            if ($share['member_id'] === $member && isset($registry['accounts'][$owner])) {
+                $groups[$owner][] = $share + ['name'=>$registry['accounts'][$owner]['name']];
+            }
+        }
+        uasort($groups, fn(array $a, array $b): int => strcmp($a[0]['name'], $b[0]['name']));
+        return $groups;
+    });
+    $result = [];
+    foreach ($groups as $owner => $shares) {
+        $path = accountStore((string)$owner, $admin);
+        if (!is_file($path)) {
+            continue;
+        }
+        try {
+            $wallets = withStore(function (array $state) use ($shares, $path): array {
+                if (!is_file($path)) {
+                    throw new AccountUnavailable('workspace');
+                }
+                $granted = [];
+                foreach ($shares as $share) {
+                    $grant = sharedGrant($state, $share['grant_hash']);
+                    if ($grant && $grant['wallet'] === $share['wallet_id']) {
+                        $wallet = $state['wallets'][$grant['wallet']];
+                        $granted[] = ['id'=>$share['id'], 'owner'=>$share['name'], 'name'=>$wallet['name'],
+                            'currency'=>$wallet['currency'], 'color'=>$wallet['color'], 'readOnly'=>$grant['readOnly'] ?? false];
+                    }
+                }
+                return $granted;
+            }, $path);
+            $result = array_merge($result, $wallets);
+        } catch (Throwable $error) {
+            error_log('Money Manager: Could not read a shared wallet: ' . $error->getMessage());
+        }
+    }
+    return $result;
+}
+
+function workspaceUnavailable(): void
+{
+    respond(['code'=>'workspace_unavailable','error'=>'Общий кошелёк недоступен.'], 403);
+}
+
+function accountRequest(string $action, string $method, array $input, array $config): array
+{
+    $workspace = field($_GET, 'workspace', 24);
+    if ($method === 'POST' && in_array($action, ['login','register'], true)) {
+        if ($action === 'register' && !$config['open']) {
+            respond(['code'=>'registration_closed','error'=>'Регистрация сейчас закрыта.'], 403);
+        }
+        $account = accountAuthentication($action, $input);
+        $workspace = '';
+    } else {
+        $account = signedInAccount();
+    }
+    if (!$account) {
+        if (($method === 'GET' && $action === 'state') || ($method === 'POST' && $action === 'logout')) {
+            respond(['accounts'=>true,'registrationOpen'=>$config['open'],'role'=>'login','setup'=>false]);
+        }
+        respond(['code'=>'auth_required','error'=>'Войдите в приложение.'], 401);
+    }
+    if ($method === 'POST' && !in_array($action, ['login','register'], true)
+        && ($input['accountKey'] ?? null) !== $account['username']) {
+        respond(['code'=>'account_changed','error'=>'Аккаунт изменился. Обновите страницу.'], 409);
+    }
+    if ($method === 'POST' && $action === 'logout') {
+        unset($_SESSION['account']);
+        session_regenerate_id(true);
+        respond(['accounts'=>true,'registrationOpen'=>$config['open'],'role'=>'login','setup'=>false]);
+    }
+    if ($method === 'POST' && in_array($action, ['siteSettings','deleteAccount'], true)) {
+        if ($account['id'] !== $config['admin'] || $workspace !== '') {
+            respond(['code'=>'forbidden','error'=>'Раздел доступен только администратору.'], 403);
+        }
+        if ($action === 'siteSettings') {
+            updateAccountSetting($account['id'], openAccountSetting($input));
+        } else {
+            deleteAccount($account['id'], rowId($input));
+        }
+    }
+    if ($method === 'POST' && $action === 'join') {
+        $id = joinAccountWallet($account['id'], field($input, 'token'), $config);
+        respond(['workspace'=>$id]);
+    }
+    if ($method === 'POST' && $action === 'password' && $workspace === '') {
+        $account = updateAccountPassword($account, $input);
+    }
+    if ($method === 'POST' && $action === 'leaveShare') {
+        withAccountRegistry(function (array &$registry) use ($workspace, $account): void {
+            if (($registry['shares'][$workspace]['member_id'] ?? null) === $account['id']) {
+                unset($registry['shares'][$workspace]);
+            }
+        });
+        respond(['left'=>true]);
+    }
+    $share = $workspace === '' || !$config['open'] ? null : memberWorkspace($workspace, $account['id']);
+    if ($workspace !== '' && !$share) {
+        workspaceUnavailable();
+    }
+    $path = accountStore($share['owner_id'] ?? $account['id'], $config['admin']);
+    if ($share && !is_file($path)) {
+        workspaceUnavailable();
+    }
+    return [$account,$share,$path];
+}
+
+
 function ocrPath(): string
 {
     $path = getenv('MONEY_MANAGER_TESSERACT') ?: '';
@@ -1718,9 +2173,25 @@ if (isset($_GET['api'])) {
         if ($method === 'GET' && ($_GET['api'] ?? '') === 'state') {
             header('X-MM-CSRF: ' . $csrf);
         }
-        $result = withStore(function (array &$state) use ($method, $input): array {
-            [$role,$scope,$canEdit] = role($state);
-            $action = $method === 'POST' ? field($input, 'action') : field($_GET, 'api');
+        $action = $method === 'POST' ? field($input, 'action') : field($_GET, 'api');
+        $config = accountConfiguration();
+        [$account,$share,$path] = $config['admin'] !== '' ? accountRequest($action, $method, $input, $config) : [null,null,null];
+        $result = withStore(function (array &$state) use ($method, $action, $input, $account, $share): array {
+            if ($account) {
+                verifyAccountScope($account, $share);
+            } elseif (accountConfiguration()['admin'] !== '') {
+                return ['failure'=>['code'=>'account_mode_changed','error'=>'Режим аккаунтов изменился. Обновите страницу.'], 'status'=>409];
+            }
+            if ($share) {
+                $grant = sharedGrant($state, $share['grant_hash']);
+                if (!$grant || $grant['wallet'] !== $share['wallet_id']) {
+                    return ['failure'=>['code'=>'workspace_unavailable','error'=>'Общий кошелёк недоступен.'], 'status'=>403];
+                }
+                [$role,$scope,$canEdit] = ['guest', $grant['wallet'], !($grant['readOnly'] ?? false)];
+            } else {
+                [$role,$scope,$canEdit] = $account ? ['owner','',true] : role($state);
+            }
+            $accountAuth = $account && !$share && in_array($action, ['login','register','password','siteSettings','deleteAccount'], true);
             $extra = [];
             if ($action === 'ocr' && $method === 'POST' && $canEdit && ocrPath() !== '') {
                 return ['ocrRequest'=>field($input, 'receipt', 450_000)];
@@ -1728,7 +2199,7 @@ if (isset($_GET['api'])) {
             if ($method === 'GET' && $action === 'state' && $role === 'login') {
                 return ['role'=>$role, 'setup'=>$state['password'] === ''];
             }
-            if ($action === 'login' && $method === 'POST') {
+            if (!$account && $action === 'login' && $method === 'POST') {
                 $password = field($input, 'password', 72);
                 if ($state['password'] === '') {
                     requireInput(preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
@@ -1757,7 +2228,7 @@ if (isset($_GET['api'])) {
                 $role = 'owner';
                 $scope = '';
                 $canEdit = true;
-            } elseif ($action === 'join' && $method === 'POST') {
+            } elseif (!$account && $action === 'join' && $method === 'POST') {
                 $hash = hash('sha256', field($input, 'token'));
                 requireInput(isset($state['invites'][$hash]), 'Ссылка доступа недействительна или отозвана.');
                 if ($role !== 'owner') {
@@ -1765,13 +2236,13 @@ if (isset($_GET['api'])) {
                     $_SESSION['invite'] = $hash;
                     [$role,$scope,$canEdit] = role($state);
                 }
-            } elseif ($action === 'logout' && $method === 'POST') {
+            } elseif (!$account && $action === 'logout' && $method === 'POST') {
                 unset($_SESSION['owner'], $_SESSION['invite']);
                 session_regenerate_id(true);
                 return ['role'=>'login','setup'=>false];
             } elseif ($role === 'login') {
                 return ['failure'=>['code'=>'auth_required','error'=>'Войдите в приложение.'], 'status'=>401];
-            } elseif ($method === 'POST') {
+            } elseif ($method === 'POST' && !$accountAuth) {
                 if (!$canEdit) {
                     return ['failure'=>['code'=>'forbidden','error'=>'Доступ по ссылке разрешён только для просмотра.'], 'status'=>403];
                 }
@@ -1779,7 +2250,13 @@ if (isset($_GET['api'])) {
                     return ['failure'=>['code'=>'version_conflict',
                         'error'=>'Данные изменились на другом экране. Обновите страницу и повторите.'], 'status'=>409];
                 }
-                if ($action === 'password') {
+                if ($action === 'siteSettings') {
+                    if ($role !== 'owner' || $account) {
+                        return ['failure'=>['code'=>'forbidden','error'=>'Раздел доступен только администратору.'], 'status'=>403];
+                    }
+                    initializeAdministrator($state['password'], $input);
+                    return ['reload'=>true];
+                } elseif ($action === 'password') {
                     requireInput($role === 'owner' && password_verify(field($input, 'current', 72), $state['password']),
                         'Текущий пароль неверен.');
                     $password = field($input, 'password', 72);
@@ -1789,18 +2266,28 @@ if (isset($_GET['api'])) {
                     session_regenerate_id(true);
                     $_SESSION['owner'] = hash('sha256', $state['password']);
                 } else {
+                    if ($share && $action === 'transaction') {
+                        $category = field($input, 'category', 100, 'other');
+                        requireInput(isset(scopedCategories($state, $scope)[$category]), 'Выберите категорию операции.');
+                    }
                     $extra = applyChange($action, $input, $state, $scope);
+                    if ($account && isset($extra['token'])) {
+                        $extra['token'] = $account['id'] . '.' . $extra['token'];
+                    }
                 }
                 $state['version']++;
             }
             syncSchedules($state);
             if ($method === 'GET' && $action === 'storage') {
-                if ($role !== 'owner') {
+                if ($role !== 'owner' || $account) {
                     return ['failure'=>['code'=>'forbidden','error'=>'Раздел доступен владельцу.'], 'status'=>403];
                 }
                 return ['path'=>storagePath()];
             }
-            if ($method === 'GET' && $action === 'backup' && $role === 'owner') {
+            if ($method === 'GET' && $action === 'backup') {
+                if ($role !== 'owner') {
+                    return ['failure'=>['code'=>'forbidden','error'=>'Раздел доступен владельцу.'], 'status'=>403];
+                }
                 $copy = $state;
                 unset($copy['invites'], $copy['password'], $copy['version'], $copy['loginAttempts'], $copy['setupHash']);
                 return ['download'=>$copy];
@@ -1811,8 +2298,8 @@ if (isset($_GET['api'])) {
                     'Фото чека недоступно.');
                 return ['receipt'=>$row['receipt']];
             }
-            return compact('role','scope','canEdit') + $extra + ['data'=>publicState($state, $role, $scope), 'today'=>date('Y-m-d'), 'ocr'=>$canEdit && ocrPath() !== ''];
-        });
+            return compact('role','scope','canEdit') + $extra + ['data'=>publicState($state, $role, $scope, (bool)$account), 'today'=>date('Y-m-d'), 'ocr'=>$canEdit && ocrPath() !== ''];
+        }, $path);
         if (isset($result['failure'])) {
             respond($result['failure'], $result['status']);
         }
@@ -1832,7 +2319,25 @@ if (isset($_GET['api'])) {
             echo base64_decode(substr($result['receipt'], strlen('data:image/jpeg;base64,')), true);
             exit;
         }
+        if ($account && isset($result['data'])) {
+            $config = accountConfiguration();
+            $result += ['accounts'=>true,'account'=>['name'=>$account['name'],'username'=>$account['username']],
+                'workspace'=>$share['id'] ?? '', 'registrationOpen'=>$config['open']];
+            if (!$share) {
+                $result['shared'] = accountWallets($account['id'], $config['admin']);
+                if ($account['id'] === $config['admin']) {
+                    $result['administration'] = administratorOverview($account['id']);
+                }
+            }
+        } elseif (($result['role'] ?? '') === 'owner') {
+            $result['administration'] = ['open'=>false,'count'=>1,'accounts'=>[]];
+        }
         respond($result);
+    } catch (AccountUnavailable $error) {
+        if ($error->getMessage() === 'workspace') {
+            workspaceUnavailable();
+        }
+        respond(['code'=>'auth_required','error'=>'Войдите в приложение.'], 401);
     } catch (InputError|JsonException $error) {
         respond(['error'=>$error instanceof InputError ? $error->getMessage() : 'Не удалось прочитать JSON.'], 422);
     } catch (Throwable $error) {
@@ -6522,6 +7027,7 @@ button.wl-summary{width:100%;padding:0 0 10px;text-align:start;border-radius:var
 #app { max-width:560px; }
 #tabbar { max-width:560px; margin-inline:auto; }
 #tabbar button { min-width:0; min-height:45px; }
+.mm-shared-context { margin-bottom:12px; }
 .mm-page .card + .card, .mm-page .card + .group, .mm-page .group + .card { margin-top:12px; }
 .mm-page .card { margin-bottom:0; }
 .mm-page .hdr { align-items:center; }
@@ -6677,6 +7183,7 @@ button.mm-row:active { background:var(--surface-2); }
 .mm-pbar { margin-top:10px; }
 .mm-pbar i { background:var(--acc); }
 .mm-pbar.over i { background:var(--orange); }
+.mm-hint.mm-budget-caption { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 12px; margin-top:6px; }
 .mm-donut { display:grid; place-items:center; width:120px; aspect-ratio:1; flex:none; border-radius:50%; }
 .mm-donut-core { width:82px; height:82px; border-radius:50%; display:grid; place-content:center; text-align:center; background:var(--surface); }
 .mm-stats { display:flex; align-items:center; gap:16px; }
@@ -7214,6 +7721,33 @@ const russian = {
   "No labeled transactions in this period.": "За этот период нет операций с метками.",
   "Show more labels": "Показать ещё метки",
   "Transactions with several labels appear under each one.": "Операция с несколькими метками учитывается в каждой из них.",
+  "Create account": "Создать аккаунт",
+  "Your name": "Ваше имя",
+  "Username": "Логин",
+  "Back to sign in": "Вернуться ко входу",
+  "Use 3 to 40 letters, numbers, dots, hyphens, or underscores for your username.": "В логине можно использовать от 3 до 40 латинских букв, цифр, точек, дефисов или подчёркиваний.",
+  "Sign in or create an account to add this shared wallet.": "Войдите или создайте аккаунт, чтобы добавить общий кошелёк.",
+  "Shared with you": "Доступные вам кошельки",
+  "My account": "Мой аккаунт",
+  "Remove from my account": "Убрать из моего аккаунта",
+  "Remove shared wallet?": "Убрать общий кошелёк?",
+  "You can add it again using an active sharing link.": "Вы сможете снова добавить его по действующей ссылке.",
+  "Accounts": "Аккаунты",
+  "Registration and account management": "Регистрация и управление аккаунтами",
+  "Anyone can create an account.": "Зарегистрироваться может любой посетитель.",
+  "Other accounts are paused while this mode is off.": "Пока режим выключен, вход для остальных аккаунтов приостановлен.",
+  "Administrator": "Администратор",
+  "Deletion pending": "Удаление не завершилось",
+  "Multi-account mode": "Многопользовательский режим",
+  "Change access": "Изменить доступ",
+  "Enable multi-account mode": "Включить многопользовательский режим",
+  "Registered accounts": "Зарегистрированные аккаунты",
+  "You will sign in with this username and your current password.": "Для входа используйте этот логин и текущий пароль.",
+  "Turning this off pauses registration and access for other accounts. Their data is kept.": "В выключенном режиме регистрация и вход для остальных приостановлены. Их данные сохраняются.",
+  "Delete account?": "Удалить аккаунт?",
+  "Delete the account {name} and all its financial data?": "Удалить аккаунт {name} и все его финансовые данные?",
+  "Delete account": "Удалить аккаунт",
+  "Sign in to add this shared wallet.": "Войдите, чтобы добавить общий кошелёк.",
   "Choose an option": "Выберите вариант",
   "Search options": "Поиск по списку",
   "No matching options.": "Ничего не найдено.",
@@ -7423,9 +7957,24 @@ function balance(id) {
   }
   return total;
 }
+const currentWorkspace=()=>new URLSearchParams(location.search).get('workspace')||'';
+function apiUrl(path,fields={}) {
+  const search=new URLSearchParams({api:path,...fields});
+  const workspace=currentWorkspace();
+  if (workspace) search.set('workspace',workspace);
+  return '?'+search;
+}
+function workspaceUrl(id) {
+  const url=new URL(location.href);
+  if (id) url.searchParams.set('workspace',id);
+  else url.searchParams.delete('workspace');
+  url.hash=id?'':'wallets';
+  return url.href;
+}
 const call = async (path, body) => {
-  const response = await fetch('?api='+path, body===undefined ? {} : {
-    method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)
+  const response = await fetch(apiUrl(path), body===undefined ? {} : {
+    method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+    body:JSON.stringify({...body,...(session.account?{accountKey:session.account.username}:{})})
   });
   let result;
   try { result = await response.json(); }
@@ -7455,7 +8004,8 @@ async function saveChange(payload) {
       if (!['csrf_stale','version_conflict'].includes(error.code)||retried.has(error.code)) throw error;
       retried.add(error.code);
       const latest=await call('state');
-      if (latest.role!==original.role || (latest.scope||'')!==(original.scope||'')) {
+      if (latest.role!==original.role || (latest.scope||'')!==(original.scope||'')
+        || latest.account?.username!==original.account?.username || latest.workspace!==original.workspace) {
         if (payload.action==='logout' && latest.role==='login') return latest;
         throw Object.assign(new Error(t('Your session expired. The form is still open.')),{code:'auth_required'});
       }
@@ -7469,7 +8019,13 @@ async function saveChange(payload) {
   }
 }
 function accept(response) {
-  const isNewSession=!S.settings || session.role!==response.role || session.scope!==response.scope;
+  const isNewSession=!S.settings || session.role!==response.role || session.scope!==response.scope
+    || session.account?.username!==response.account?.username;
+  if (isNewSession && S.settings) {
+    resetFilters();
+    statsWallet=statsFrom=statsTo='';
+    transientHidden=undefined;
+  }
   session=response;
   S=response.data || {};
   if (isNewSession && S.settings) statRange=S.settings.reportPeriod || 'month';
@@ -7479,7 +8035,11 @@ function accept(response) {
 }
 const appName = () => S.settings?.appName || 'Money Manager';
 function languageLinks() {
-  const links=[['en','English'],['ru','Русский']].map(([code,label])=>`<a href="?lang=${code}${esc(location.hash)}" lang="${code}" ${code===language?'aria-current="true"':''}>${label}</a>`).join('');
+  const links=[['en','English'],['ru','Русский']].map(([code,label])=>{
+    const url=new URL(location.href);
+    url.searchParams.set('lang',code);
+    return `<a href="${esc(url.href)}" lang="${code}" ${code===language?'aria-current="true"':''}>${label}</a>`;
+  }).join('');
   return `<nav class="mm-language" aria-label="${t('Language')}"><span>${t('Language')}</span>${links}</nav>`;
 }
 const sourceLink = () => `<a class="mm-source" href="?source=1">${t("Source code · AGPL‑3.0")}</a>`;
@@ -7823,33 +8383,40 @@ function budgetStatus(b) {
   const categoryIds=b.categories || (b.category?[b.category]:[]);
   const spent=summed(timebox(from,to,'expense',walletIds,categoryIds),b.currency);
   const remain=spent===null?null:b.limit-spent;
-  const percent=spent===null?0:Math.min(100,spent/b.limit*100);
-  return {from,to,walletIds,categoryIds,spent,remain,percent};
+  const ratio=spent===null?null:spent/b.limit;
+  return {from,to,walletIds,categoryIds,spent,remain,ratio};
+}
+function budgetProgress(ratio,label) {
+  if (hidden() || ratio===null) return '';
+  const fill=Math.min(1,ratio);
+  return `<div class="pbar mm-pbar ${ratio>=.75?'over':''}" style="--p:${fill}" role="progressbar"
+    aria-label="${esc(label)}" aria-valuenow="${Number((fill*100).toFixed(2))}" aria-valuetext="${esc(smallPercent(ratio))}"><i></i></div>`;
 }
 function homeBudgets() {
   const budgets=rowList('budgets');
   if (!budgets.length && !owner()) return '';
   const rows=budgets.slice(0,3).map(([,b])=>{
-    const {spent,remain,percent,categoryIds}=budgetStatus(b);
+    const {spent,remain,ratio,categoryIds}=budgetStatus(b);
     const category=categoryIds.length===1?S.categories[categoryIds[0]]:null;
     return `<div class="mm-budget-shortcut">${mini(category?.icon||'target',category?.color||'gold')}
       <div class="mm-grow"><div class="mm-between"><span class="mm-grow">${esc(b.name)}</span><span class="mm-hint">${remain===null?t("Rate needed"):valueText(spent,b.currency)+' / '+money(b.limit,b.currency)}</span></div>
-      ${hidden()||spent===null?'':`<div class="pbar mm-pbar ${percent>=75?'over':''}" role="progressbar" aria-label="${esc(b.name)}" aria-valuenow="${Math.round(percent)}"><i style="width:${percent}%"></i></div>`}</div></div>`;
+      ${budgetProgress(ratio,b.name)}</div></div>`;
   }).join('');
   return `<section class="card mm-budget-summary"><div class="mm-card-head"><div class="mm-actions">${tile('target','gold')}<h2>${t("Budgets")}</h2></div>
      ${budgets.length?btn(t("All"),'go','budgets','ghost sm'):btn(t("Create"),'budgetEdit','','tinted sm')}</div>${rows}</section>`;
 }
 function budgetCard(id,b) {
-  const {from,to,walletIds,categoryIds,spent,remain,percent}=budgetStatus(b);
+  const {from,to,walletIds,categoryIds,spent,remain,ratio}=budgetStatus(b);
   const category=categoryIds.length===1?S.categories[categoryIds[0]]:null;
   const days=today<=to?Math.round((dateObj(to)-dateObj(today<from?from:today))/86400000)+1:0;
   const info=[walletIds.length?walletIds.map(currentWallet).join(', '):t("All wallets"),
     categoryIds.length?categoryIds.map(id=>categoryName(S.categories[id])).join(', '):t("All expenses")].join(' · ');
   return `<section class="card">
    <div class="mm-card-head"><div class="mm-actions">${tile(category?.icon||'target',category?.color||'gold')}<div><span class="mm-hint">${esc(info)}</span><h2>${esc(b.name)}</h2></div></div>${owner()?iconButton('pencil',t("Edit budget"),'budgetEdit',id):''}</div>
-   <div class="mm-between"><strong class="${percent>=90?'mm-danger':percent>=75?'mm-warning':'mm-token'}">${remain!==null?(remain<0?t("Over budget by "):t("Remaining: "))+money(Math.abs(remain),b.currency):t("Exchange rate needed")}</strong></div>
-   <div class="pbar mm-pbar ${remain<0?'over':''}" role="progressbar" aria-label="${t("Budget used")}" aria-valuenow="${Math.round(percent)}"><i style="width:${hidden()?0:percent}%"></i></div>
-   <div class="mm-between mm-gap mm-hint"><span>${valueText(spent,b.currency)} ${t("of")} ${money(b.limit,b.currency)}</span><span>${days&&remain!==null&&remain>=0?money(Math.floor(remain/days),b.currency)+t(" / day"):''}</span></div>
+   <div class="mm-between"><strong class="${!hidden()&&ratio>=.9?'mm-danger':!hidden()&&ratio>=.75?'mm-warning':'mm-token'}">${remain!==null?(remain<0?t("Over budget by "):t("Remaining: "))+money(Math.abs(remain),b.currency):t("Exchange rate needed")}</strong></div>
+   ${budgetProgress(ratio,t("Budget used"))}
+   <div class="mm-hint mm-budget-caption"><span>${valueText(spent,b.currency)} ${t("of")} ${money(b.limit,b.currency)}${ratio!==null&&!hidden()?' · '+smallPercent(ratio):''}</span>
+   ${days&&remain!==null&&remain>=0?`<span>${money(Math.floor(remain/days),b.currency)+t(" / day")}</span>`:''}</div>
    <p class="mm-hint">${human(from)} – ${human(to)}</p></section>`;
 }
 function budgetPage() {
@@ -8187,8 +8754,11 @@ function walletPage() {
   const walletRows=items=>block(items.map(([id,w])=>row(walletGlyph[w.kind],w.color,w.name,
     kinds[w.kind]+' · '+w.currency,owner()?'walletDetails':'walletHistory',id,owner()?pill('',money(balance(id),w.currency)):'',
     walletArt(walletGlyph[w.kind],w.color,true))));
+  const shared=session.shared || [];
   return pageHead(t("Wallets"),owner()?t("Cards, cash, and savings"):t("Available wallets"),owner()?iconButton('plus',t("Add wallet"),'walletEdit'):'')
-    + (active.length ? walletRows(active) : empty(t("Create your first wallet.")))
+    + (active.length ? walletRows(active) : shared.length?'' : empty(t("Create your first wallet.")))
+    + (shared.length?section(t('Shared with you'))+block(shared.map(wallet=>row('link',wallet.color,wallet.name,
+      [wallet.owner,wallet.currency,inviteAccessLabel(wallet.readOnly)].join(' · '),'openShared',wallet.id))):'')
     + (archived.length ? section(t("Archive")) + walletRows(archived) : '');
 }
 function walletDetails(id) {
@@ -8211,7 +8781,10 @@ function plansPage() {
 }
 function settingsRows(query='') {
   const signOut=['shield','red',t('Sign out'),'','logout'];
-  if (!owner()) return block([row(...signOut)]);
+  if (!owner()) return block([
+    ...(session.workspace?[row('back','sky',t('My account'),'','openShared'),row('link','orange',t('Remove from my account'),'','leaveShareForm')]:[]),
+    row(...signOut),
+  ]);
   const groups=[
     [t('Display'),[
       ['sun','gold',t('Appearance and currency'),t('Theme, accent, and exchange rates'),'settingsEdit'],
@@ -8223,6 +8796,7 @@ function settingsRows(query='') {
       ['clock','sky',t('Scheduled transactions'),t('Payments and recurring entries'),'go','settings/plans'],
     ]],
     [t('Data and access'),[
+      ...(session.administration?[['shield','violet',t('Accounts'),t('Registration and account management'),'go','settings/accounts']]:[]),
       ['download','teal',t('Data'),t('Import, export, and backup'),'go','settings/data'],
       ['shield','sky',t('Change password'),'','passwordForm'],
       ['download','brand',t('Install app'),t('Add Money Manager to your home screen'),'installApp'],
@@ -8237,8 +8811,43 @@ function settingsRows(query='') {
 }
 function settingsPage() {
   const search=owner()?`<label class="mm-settings-search">${icon('search')}<input class="field" id="mm-settings-search" type="search" aria-label="${t('Search settings')}" placeholder="${t('Search settings')}"></label>`:'';
-  return pageHead(t('Settings'),owner()?appName():t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
+  return pageHead(t('Settings'),owner()?(session.account?.name||appName()):t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
     +search+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+sourceLink();
+}
+function accountsPage() {
+  const {open,count,accounts}=session.administration;
+  const status=open?t('Anyone can create an account.'):t('Other accounts are paused while this mode is off.');
+  const members=accounts.map(account=>{
+    const subtitle=account.username+(account.admin?' · '+t('Administrator'):account.deleting?' · '+t('Deletion pending'):'');
+    return account.admin?row('shield','brand',account.name,subtitle)
+      :`<div class="mm-row"><span class="mm-grow"><span>${esc(account.name)}</span><span class="mm-meta">${esc(subtitle)}</span></span>
+      ${btn(t('Delete'), 'deleteAccountForm', account.id,'danger sm')}</div>`;
+  });
+  return pageHead(t('Accounts'),'',iconButton('back',t('Back to Settings'),'go','settings'))
+    + `<section class="card mm-form"><div class="mm-card-head"><div class="mm-actions">${tile('shield','violet')}
+      <div><h2>${t('Multi-account mode')}</h2><p class="mm-hint">${status}</p></div></div></div>
+      ${btn(session.accounts?t('Change access'):t('Enable multi-account mode'),'siteSettingsForm','','tinted')}</section>
+      ${section(t('Registered accounts'),`<strong>${count}</strong>`)}`
+    + (members.length?block(members):block([row('shield','brand',appName(),t('Administrator'))]));
+}
+function siteSettingsForm() {
+  if (!session.administration) return;
+  const initialize=!session.accounts;
+  const fields=initialize
+    ? fLabel(t('Your name'),textField('displayName','','autocomplete="name" maxlength="64" required'))
+      + fLabel(t('Username'),textField('username','','autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" required'))
+      + `<p class="mm-hint">${t('You will sign in with this username and your current password.')}</p>`
+    : '';
+  form(t('Multi-account mode'),'siteSettings','',fields
+    + check('open',t('Enable multi-account mode'),initialize || session.administration.open)
+    + `<p class="mm-hint">${t('Turning this off pauses registration and access for other accounts. Their data is kept.')}</p>`);
+}
+function deleteAccountForm(id) {
+  const account=session.administration?.accounts.find(item=>item.id===id);
+  if (!account || account.admin) return;
+  confirmForm(t('Delete account?'),
+    t('Delete the account {name} and all its financial data?').replace('{name}',()=>account.name+' ('+account.username+')'),
+    'deleteAccount',id,t('Delete account'));
 }
 function categoriesPage() {
   return pageHead(t("Categories"),t("Income and expenses"),iconButton('back',t("Back to Settings"),'go','settings')
@@ -8296,7 +8905,7 @@ function moveCategory(id,to,control='') {
 }
 function dataPage() {
   return pageHead(t("Data"),t("Import and backups"),iconButton('back',t("Back to Settings"),'go','settings')) + block([
-    row('shield','sky',t('Storage location'),t('Path to the JSON file on this server'),'storageInfo'),
+    ...(!session.accounts?[row('shield','sky',t('Storage location'),t('Path to the JSON file on this server'),'storageInfo')]:[]),
     row('download','teal',t("Import CSV"),t("Bank statement or Spendee export"),'importForm'),
     row('list','sky',t("Export CSV"),t("All transactions for Excel"),'export'),
     row('download','violet',t("Download backup"),t("JSON with wallets, transactions, photos, and settings"),'backup'),
@@ -8304,13 +8913,23 @@ function dataPage() {
   ]);
 }
 
+let registering=false;
 function renderLogin(error='') {
   document.body.classList.add('no-tabbar');
   nav.hidden=true;
   const setup=session.setup;
+  const register=session.registrationOpen && registering;
+  const title=register?t('Create account'):setup?t('Save and sign in'):t('Sign in');
+  const invitation=session.accounts && location.hash.startsWith('#invite=');
   app.innerHTML=`<article class="page mm-page mm-login">${pageHead('Money Manager',setup?t("Set up Money Manager"):t("Personal finances"))}
-   <section class="card"><form class="mm-form" id="login"><label>${setup?t("Create a password"):t("Password")}<input class="field" name="password" type="password" autocomplete="${setup?'new-password':'current-password'}" minlength="${setup?10:1}" maxlength="72" required></label>
-   <p class="mm-error" role="alert">${esc(error)}</p><button class="btn primary" type="submit">${setup?t("Save and sign in"):t("Sign in")}</button>
+   <section class="card"><form class="mm-form" id="login" data-account-action="${register?'register':'login'}">
+   ${invitation?`<p class="mm-hint">${t(session.registrationOpen?'Sign in or create an account to add this shared wallet.':'Sign in to add this shared wallet.')}</p>`:''}
+   ${register?fLabel(t('Your name'),textField('displayName','','autocomplete="name" maxlength="64" required')):''}
+   ${session.accounts?fLabel(t('Username'),textField('username','','autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" required')):''}
+   ${register?`<p class="mm-hint">${t('Use 3 to 40 letters, numbers, dots, hyphens, or underscores for your username.')}</p>`:''}
+   <label>${setup||register?t("Create a password"):t("Password")}<input class="field" name="password" type="password" autocomplete="${setup||register?'new-password':'current-password'}" minlength="${setup||register?10:1}" maxlength="72" required></label>
+   <p class="mm-error" role="alert">${esc(error)}</p><button class="btn primary" type="submit">${title}</button>
+   ${session.registrationOpen?btn(register?t('Back to sign in'):t('Create account'),'toggleSignup','','tinted'):''}
    </form></section>${languageLinks()}<div class="mm-login-install">${btn(t('Install app'),'installApp','','tinted sm')}</div>${sourceLink()}</article>`;
   syncInstallButtons();
 }
@@ -8327,14 +8946,16 @@ function render(navigation='PUSH') {
   const root=wanted.split('/')[0];
   const view = owner() && wanted.startsWith('wallets/') ? () => walletDetails(wanted.split('/')[1])
     : Object.assign(Object.create(null), {'':homePage, operations:operationsPage,budgets:budgetPage,stats:reportPage,wallets:walletPage,
-      settings:settingsPage, ...(owner()?{'settings/categories':categoriesPage,'settings/labels':labelsPage,'settings/plans':plansPage,'settings/data':dataPage}:{})})[wanted] || homePage;
+      settings:settingsPage, ...(owner()?{'settings/categories':categoriesPage,'settings/labels':labelsPage,'settings/plans':plansPage,'settings/data':dataPage}:{}),
+      ...(session.administration?{'settings/accounts':accountsPage}:{})})[wanted] || homePage;
   const motion=currentRoute===wanted?'':pageMotion('/'+currentRoute,'/'+wanted,navigation);
   if (currentRoute!==wanted) {
     exitSelection();
     window.scrollTo(0,0);
   }
   currentRoute=wanted;
-  app.innerHTML=`<article class="page mm-page ${motion?'v'+motion:''}">${view()}</article>`;
+  const workspace=session.workspace?`<div class="mm-between mm-shared-context"><span class="mm-hint">${t('Shared wallet')} · ${inviteAccessLabel(!canEdit())}</span>${btn(t('My account'),'openShared')}</div>`:'';
+  app.innerHTML=`<article class="page mm-page ${motion?'v'+motion:''}">${workspace}${view()}</article>`;
   labelPickers(app);
   paintBalanceTrends();
   syncInstallButtons();
@@ -8424,7 +9045,7 @@ function viewTransaction(id) {
   const entry=S.transactions[id];
   if (!entry) return;
   const wallet=S.wallets[entry.wallet], category=S.categories[entry.category];
-  const receipt=entry.hasReceipt?`<img class="mm-receipt" src="?api=receipt&amp;id=${encodeURIComponent(id)}" alt="${t('Attached receipt photo')}">`:'';
+  const receipt=entry.hasReceipt?`<img class="mm-receipt" src="${esc(apiUrl('receipt',{id}))}" alt="${t('Attached receipt photo')}">`:'';
   showDialog(t('Transaction details'),`<section class="card mm-form">
     <div class="mm-actions">${tile(category?.icon||'tag',category?.color||'sky')}<div class="mm-grow">
     <strong>${esc(nameOf(entry))}</strong><span class="mm-meta">${esc(categoryName(category)+' · '+wallet.name)}</span></div></div>
@@ -8462,7 +9083,7 @@ function transactionForm(id='', preWallet='', planned=false) {
     + (planned ? fLabel(t("Repeat"),choose('period',choices(Object.fromEntries(obj(periods).filter(([p])=>p!=='custom'))),rule?.period||'monthly'))
       + (id?check('paused',t("Paused"),rule?.paused):'')
       : receiptPicker()
-        + (row?.hasReceipt?`<img class="mm-receipt" src="?api=receipt&amp;id=${encodeURIComponent(id)}" alt="${t("Attached receipt photo")}">${check('removeReceipt',t("Remove attached photo"),false)}`:''));
+        + (row?.hasReceipt?`<img class="mm-receipt" src="${esc(apiUrl('receipt',{id}))}" alt="${t("Attached receipt photo")}">${check('removeReceipt',t("Remove attached photo"),false)}`:''));
   form(planned?(id?t("Edit schedule"):t("New schedule")):(id?t("Edit transaction"):t("New transaction")),planned?'schedule':'transaction',id,body,t("Save"),
     id?btn(t("Delete"),planned?'deleteScheduleForm':'deleteTxForm',id,'danger'):'');
   updateEntry(dialog.querySelector('form'),eligible);
@@ -8580,6 +9201,7 @@ function inviteAccessForm(id) {
 }
 function showInvitation(token,readOnly) {
   const link=new URL(location.href);
+  link.searchParams.delete('workspace');
   link.hash='invite='+token;
   showDialog(t("Wallet link"),`<div class="mm-form"><p class="mm-hint">${inviteAccessLabel(readOnly)}</p>${fLabel(t("Access link"),textField('inviteUrl',link.href,'readonly'))}${btn(t("Copy"),'copyInvite','','primary')}</div>`);
 }
@@ -8801,6 +9423,11 @@ function showChartHistory(context) {
 }
 const handlers={
   installApp,
+  siteSettingsForm,
+  deleteAccountForm,
+  toggleSignup:()=>{registering=!registering;renderLogin();},
+  openShared:id=>location.assign(workspaceUrl(id)),
+  leaveShareForm:()=>confirmForm(t('Remove shared wallet?'),t('You can add it again using an active sharing link.'), 'leaveShare','',t('Remove from my account')),
   storageInfo:async()=>{
     const {path}=await call('storage');
     showDialog(t('Storage location'),`<div class="mm-form"><code class="mm-storage-path">${esc(path)}</code></div>`);
@@ -8896,7 +9523,7 @@ const handlers={
   logout:()=>confirmForm(t("Sign out?"), t("You’ll need your password or a guest link to sign in again."), 'logout','',t("Sign out")),
   importForm,
   export:exportCSV,
-  backup:()=>download('?api=backup'),
+  backup:()=>download(apiUrl('backup')),
   restoreForm:()=>form(t("Restore from JSON"),'restore','',
     fLabel(t("Backup file"),fileField('file','.json,application/json','required'))
     + check('confirmed',t("Replace current financial data and revoke guest links"),false),t("Restore"))
@@ -9091,7 +9718,7 @@ document.addEventListener('submit',async event=>{
   errorEl.textContent='';
   try {
     const login=el.id==='login';
-    const action=login?'login':el.dataset.action;
+    const action=login?el.dataset.accountAction:el.dataset.action;
     const payload={...Object.fromEntries(new FormData(el)),action,id:el.dataset.id||'',version:S.version};
     let skipped=0;
     if (el.elements.photo) {
@@ -9113,6 +9740,7 @@ document.addEventListener('submit',async event=>{
     }
     if (action==='categoryOrder') payload.order=[...categoryOrder];
     if (action==='invite'||action==='inviteAccess') payload.readOnly=el.elements.readOnly.checked;
+    if (action==='siteSettings') payload.open=el.elements.open.checked;
     if (action==='reportPreferences') payload.reportCards=new FormData(el).getAll('reportCards');
     if (action==='bulk') {
       payload.ids=Array.from(selected);
@@ -9131,7 +9759,20 @@ document.addEventListener('submit',async event=>{
     }
     delete payload.file;
     const result=await saveChange(payload);
+    if (result.reload) {
+      location.reload();
+      return;
+    }
+    if (result.left) {
+      location.replace(workspaceUrl(''));
+      return;
+    }
     accept(result);
+    if (login && session.accounts) {
+      if (currentWorkspace()) history.replaceState({},'',workspaceUrl(''));
+      if (await joinFromHash()) return;
+      registering=false;
+    }
     if ((action==='renameLabel'||action==='deleteLabel') && labelFilter===payload.label) labelFilter=payload.name?.trim() || '';
     if (action==='reportPreferences') statRange=S.settings.reportPeriod;
     if (action==='bulk'||action==='restore'||action==='logout') resetFilters();
@@ -9163,31 +9804,49 @@ document.addEventListener('submit',async event=>{
   }
   finally { requestBusy=false; primary.disabled=false; }
 });
+async function joinFromHash() {
+  const invitation=location.hash.match(/^#invite=((?:[a-f0-9]{24}\.)?[a-f0-9]{48})$/);
+  if (!invitation || (session.accounts && !session.account)) return false;
+  try {
+    const result=await call('mutate',{action:'join',token:invitation[1]});
+    if (result.workspace) {
+      location.replace(workspaceUrl(result.workspace));
+      return true;
+    }
+    accept(result);
+  } catch (error) {
+    showToast(error.message);
+  }
+  history.replaceState({},'',location.pathname+location.search);
+  return false;
+}
 async function start() {
   try {
-    const invitation=location.hash.match(/^#invite=([a-f0-9]{48})$/);
-    if (invitation) {
-      try {
-        accept(await call('mutate',{action:'join',token:invitation[1]}));
-      } catch (error) {
-        accept(await call('state'));
-        showToast(error.message);
-      }
-      history.replaceState({},'',location.pathname+location.search);
-    } else accept(await call('state'));
+    accept(await call('state'));
+    if (await joinFromHash()) return;
     render();
-  } catch (error) { renderLogin(error.message); }
+  } catch (error) {
+    if (error.code==='workspace_unavailable') location.replace(workspaceUrl(''));
+    else renderLogin(error.message);
+  }
 }
 async function refreshSession() {
   if (!S.settings || dialog.open || pickerDialog.open || requestBusy || document.hidden) return;
   try {
     const next=await call('state');
     if (!dialog.open && !pickerDialog.open && !requestBusy &&
-        (next.data?.version !== S.version || next.today !== today || next.role !== session.role)) {
+        (next.data?.version !== S.version || next.today !== today || next.role !== session.role
+          || next.canEdit !== session.canEdit || next.account?.username !== session.account?.username
+          || JSON.stringify(next.shared) !== JSON.stringify(session.shared)
+          || JSON.stringify(next.administration) !== JSON.stringify(session.administration))) {
       accept(next);
       render();
     }
-  } catch { /* The next refresh can recover after a temporary network outage. */ }
+  } catch (error) {
+    if (error.code==='workspace_unavailable' && !dialog.open && !pickerDialog.open && !requestBusy) {
+      location.replace(workspaceUrl(''));
+    }
+  }
 }
 document.addEventListener('visibilitychange',refreshSession);
 setInterval(refreshSession,60000);
