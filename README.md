@@ -36,6 +36,15 @@ You need PHP 7.4 or newer. Use a currently supported PHP release for public host
 
 The first person to complete setup becomes the owner. Set the password before making a fresh installation publicly reachable. Use HTTPS with a production PHP web server.
 
+## Install on your phone
+
+Open the app over HTTPS and choose **Settings → Install app**. You can also find the button on the sign-in screen.
+
+- **Android** — confirm installation when Chrome prompts you. You can also install from Chrome’s menu.
+- **iPhone and iPad** — open the app in Safari, tap **Share → Add to Home Screen**, then enable **Open as Web App** if the option appears. Tap **Add**.
+
+Launch Money Manager from its home screen icon. The installed web app connects to your existing server and may ask you to sign in again.
+
 ## Storage and backups
 
 The app creates `finances.json` in an installation-specific private directory next to the web root. To choose another location, set `MONEY_MANAGER_DATA` to an absolute path outside the web root. The PHP process needs permission to create or write to that directory. The owner can view the exact path under **Settings → Data → Storage location**.

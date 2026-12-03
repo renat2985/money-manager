@@ -680,6 +680,8 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
+const REPORT_CARDS = ['summary','comparison','cashFlow','balance','heatmap','labels','categories'];
+const REPORT_CARDS_VERSION = 2;
 
 const BUILTIN_CATEGORIES = [
     'food'=>['Продукты','Groceries','expense','teal','basket'],
@@ -811,6 +813,12 @@ function message(string $russian): string
         'Загрузка…' => 'Loading…',
         'Основная навигация' => 'Main navigation',
         'Название приложения должно содержать не более 60 символов в одной строке.' => 'Enter an app name of up to 60 characters on one line.',
+        'Список категорий изменился. Обновите страницу и повторите.' => 'The category list changed. Reload the page and try again.',
+        'Проверьте список карточек статистики.' => 'Check the list of statistics cards.',
+        'Выберите начальный период статистики.' => 'Choose a default statistics period.',
+        'Метка больше не используется.' => 'This label is no longer in use.',
+        'Выберите права доступа по ссылке.' => 'Choose the link permissions.',
+        'Доступ по ссылке разрешён только для просмотра.' => 'This link allows viewing only.',
     ];
     return $english[$russian] ?? $russian;
 }
@@ -837,6 +845,47 @@ if (isset($_GET['source'])) {
 }
 if (PHP_SAPI === 'cli-server' && !in_array(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), ['/', '/' . basename(__FILE__)], true)) {
     http_response_code(404);
+    exit;
+}
+
+if (($_GET['manifest'] ?? '') === '1') {
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    if (!is_string($path) || preg_match('~^/(?!/)[A-Za-z0-9._/%-]*$~D', $path) !== 1) {
+        http_response_code(400);
+        exit;
+    }
+    header('Content-Type: application/manifest+json; charset=UTF-8');
+    echo jsonText([
+        'id'=>$path,
+        'name'=>'Money Manager',
+        'short_name'=>'Money',
+        'start_url'=>$path,
+        'scope'=>$path,
+        'display'=>'standalone',
+        'background_color'=>'#000000',
+        'theme_color'=>'#000000',
+        'icons'=>[
+            ['src'=>$path.'?app-icon=192','sizes'=>'192x192','type'=>'image/png','purpose'=>'any'],
+            ['src'=>$path.'?app-icon=512','sizes'=>'512x512','type'=>'image/png','purpose'=>'any maskable'],
+        ],
+    ]);
+    exit;
+}
+
+if (isset($_GET['app-icon'])) {
+    $icons = [
+        180 => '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',
+        192 => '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',
+        512 => 'iVBORw0KGgoAAAANSUhEUgAAAgAAAAIACAIAAAB7GkOtAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAO5klEQVR42u3dPYuc5RfA4XsyizoEw7ousqnSiykFU4iIIBYW+RYWQsBK/ATBSggI+i0sLCQQRGwEy4i9lSCISySMCutYRJbNzGZmdvZ5Ofd9rqv7v6DJs8+c332emd2dHBwdFgDyueISAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAgAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAIAAACAAAAIAgAAAIAAACAAAAgCAAAAgAAAIAAACAEBQey4BrZrtz7r6R82P564nAgDVjPjFyWKYf5E8IAAw9LjvcMSvt/5ftPoHkwQEAKoc95fPgyQgALD70A877i+fBDFAAGD5pFz10N8+CUt/az1AAHDSz+LsX3kynZxeDSVAADD0k8bAYyIEgDbnvqG/WwyUAAHA3E8aAyVAADD3lUAJEAACj35zf7ASyAACgCN/0hJYCBAAHPktBBYCBABHfguBEiAAOPJbCFwTBACjP+9CIAMIAEa/DIAAYPTLAAgARr8MIABg9MsAAoDRjwwgABj9yAACgNGPDNCgKy6B6Y8MrP4We2wAGP1YBRAAjH5kgLZ4BGT6w/kZwAaA0Y9VABsApj9WAWwAGP1YBbABYPpjFcAGgNGPVQAbAKY/VgEEgOGm/+JkYfrTawMWJwsNaIZHQA7+cOEMeBxkA8D0J28DisdBAsDo099jH8ZqgMdBtfMIyMEfLpUBj4NsAJj+5G1A8ThIADD90QAEgB6nv4f+xGyAtwQEgN6nv+tA5AxogABg+qMBROdTQHWM/uKhPxU2wEeDbACY/mRsQPG2sABg+qMBCACmPxqAAGD6owEIAOdOfx/2p6UG+GiQAHCB6e860F4GNEAAMP3RAAQA0x8NQAAw/dEABMD0Bw1AAEx/0AAEoOHp7yLg/kcAkt79jv+kXQI0QABMf9AABMD0Bw1AAJLc94DXggDkOv6742GpAZYAATD9QQMQANMfNAABMP1BAxCAiqe/iwBeLwKQ9G52/IctlwANEIAG72nA60UAch3/3c2wQwMsAQJg+oMG0Is9l6DX6V/Fn/P2R6/4YsX31We/pX0dzY/nboA+TA6ODl2FhMd/Q18MqhlS04kACIDpb/STNAMaIACmv9FP3gxogABUM/1LsM+xGf0y0EAASikaIACO/0Y/GTNgCRAA07/H6f/jN3/5Csb0+nsvaIAGCED06V/CPPzZcvob+u3FoOEGeBAkAI7/3Ux/o7/hDLTdAAEQANN/9+lv9GfIgAawkR8F0dn0D/InMf1TWfPVbPv9fz8iwgbg+H+x17zRn3AVaHUPsATYAEx/058NX99W9wA/J04ArKKmP3kbUDwIEoAghxHTHw3I9roTAMf/6D/u3/TXgLbPXpYAAUhtzeHO9NeAtpcABMDxH/KyBAjAONPf8R9LgNejAOQ9etT1+kcDvBIRgA6OG/E/+A957hkPggQAx3/cCQiA4z9YAhAAhz7cDyAA7Rz/AUuAAAAgAJmO/94AwP1jCRAAnuKBL+4KBKDl4z9gCRAAAATA8R+wBAgAAALg+A+WAAQAAAFw/AdLAAIAIAA4/oMlIJk9l6A9d7646iKw3q3b1zf+fz5+61cXqm2Tg6NDV6G6DWDpZ7ncuj31xaJvlfZgMp3Mj+e+fDaARqa/uc8oPv3ueo0lePIUSANsAO0E4PSlCBYCS4AAZJn+Rj8yoAECkC4ARj8yIADd8jHQOpj+uD+xAaQ7/l/0pXV1es1XkK48PnnUzCpgCRCAygKw5fQ39IkTg7ANEIBVHgHVPf2vTq+Z/gxjy5st7OMg3xUsANXY+Coy+gmbAW8JCAB9TX+jn/gZ0AABqE+E5z9rXjlGPxVlIGADPAUSgFrP/kY/YTNgDxAATH80QAMEoE7jPv8x/dGAAXgKJADO/mAPQACqfUWBOxYB6MaIz3+edTjyWqKlBsRZAjwFEoAoTH80AAHA9Mc9jADkPv575dBwAywBAhBO/F//C3TI2wAC4PgPlgABAEAAEhplE3T8xxKQ87UvAOF4AwC86gWAWAclcG8jAE3xJhh4FQgAjki4wxGAkfgOAEjLdwPsuQna9u3Xf7oIb7//oosANgDT33UABGAkq+999fR41NRzNUJZvc+9DywAY2r4DQDzzjVhG8nfBrABmHSuDAgAZpzrAwIAgAAAIAAACEADfA8wUHJ/EMgG0Brf9er6gACYcbgyIAAmHa4JCIB552oAAmDquQ6QWtIfB53nI0BmH2z05INA8+O5DQAAAQBAAAAQAAAEAAABAKAuey4BxHfnnYf1/uHvPbjpKygAQKK5v/q3uHv/hq+pAAApRv+ST979RQYEYGR+EwBGvwwsyfnNwN4EBtN/tAwgAECu6a8BAgDknf7/D6Dn//GlFwAw/bPOIA0QADD9NQABANNfAxAAMP01AAEAQADA8d8SgAAAIADg+G8JQAAAEAAABACC8Pxnw1TyFEgAABAAAAQAAAEA4DL8TmCo3uffv3H2P3745g+uCTYASDf9z/1vQACg/emvAQgA5J3+GoAAQN7prwEIAOSd/hqAAJxjfjyfTCe+9sCpyXQyP54LAAACAIAAACAAwMi2/15f3xWMAEDGBpj+CABkbIDpjwBAxgaY/ggAZGyA6c+W/DhoaHYPABvAOXwzMHAq57cBF4+AAGwAAAgAAAIAgAAA3bj34KaLsMa/fz/nIghAv3wQCCiJPwJkAwCwAQAD8hToWTz/EQAABAAsAY7/CAAAAtANHwTCEpD8+J/5I0A2ANCAvNMfAQANMP0FANAA018A8vA2ABqQdvonfwNAAEADRnP3/g1fdAEA0jXA9I/A7wSGiA24885Dox8BGMJkOlmcLFwHZCDP6PfmnwCUUsr8eD7bn7kOhM1A7SU4/Vs8PnkU7bUvAEA1MxQ65E1gAAFIzHcDQCq+A0AAAAQAAAEAQABy8TYAJOENAAEAEAAABCA5T4GgeZ7/CAAAAgAgABRPgaBpnv8IAAACACAAnPIUCJrk+Y8AACAAYZaAaL8mCdq7zx3/BSCED1772UUArwUBAEAAgvFWMDTD8x8BCM3bALjDEQBLAOD4LwDtOve9L0ckUh3/vQMsAAAIQEi+IQCqvqs9/xGAiOy/uP8RAEuAJQDHf8d/AXAIAnc+AmAJAMd/x38BaM3+yy9tPAppAK1O/7P3/NnXAgJgCdAAnP0d/wUgjTXPQzWAxqa/p/8CYAnQAEx/x38BoIZtGtyrAkBnS8Dqe1/rD0deV9Q+/Vfv8J7eAXb8F4AqaQB5pj8CkHoJ0ABMf8d/AUjqWfvvxgbIAKFG/27T33cACIAlYMcTkwwQf/SXwZ/8OP4LQAtLwJavHBkg7Ohffw87/guAJeCye4AMEHP0lzHe9XX83/G6HRwdugo7mO3PSimLk8Ul/znHv/+x5n/98qdXL/oPvDq95qtDh0O/27NLH8f/J6cxARCAoRvQdwB2awCMZePZv6cAmP4C0GwDZIAGRr/pH5D3ANp5dYH7ExtAm0uAVYCqR7/jvwC0GYDS/7vBMkDVp37v/QqAJaCzAMgAtYx+x38B0IC+GqAERJ77pr8AZAlAGfxBkB4Qc+IPMP2Lhz8C0N4S0FUDIAI/9D84HwPtTH+/LgZMf9NfAGpYqTQA+pz+rq0AxF0Cgr9+oN7p3/mrDAHo/u7s6pCiAZj+S8d/018AKqABmP4xX1M8dVV9CqgPXX0i6JSPBpF29Dv+2wAq0/lvjLEKYPq7zjaA1HuAVYBso9/079WeS9D3vdttA5683mSADKO/ePRvA7AE2AZIOPod/wVAA2SApKPf9BcADVAC0s19038w3gMY7m7uuwFLr1I9oK6Jv/R68VWwATS1BJQufl40ZDgtFT/yYRC+D2Ag7mbwehGA1Pe0xRY2Hv9NfwHQADD9EQANANMfAdAAMP0RgBbueBcBvBYEIOMS4L6H4kOfAqABYPojABoApj8CkKkB4P5HAJK+BiwBJDz+m/4CgAZg+iMAGqABmP4IgAaA6Y8AaACY/giABoDpjwBkaIAM0MzoN/0FgIs1oPgeMZqY/sXn/QUADcD0RwDQAEx/BAANwPRnJHsuQS0NmO3PFicLV4Mqpr/RbwOg4wzYAzD9EQANANMfAUjZABkg4Og3/QWAIRpQvC1MsOlfvOUrAGgApj+18Cmguhvgo0GMPv2NfhsAo2XAWwKMNfpNfwEgxCqgAQw8/YvHPvXzCKidBngcxGDT3+i3ARAuAx4H0ffoN/0FgNCrgAbQ0/QvHvu0xSOgNhsw25+VUjwRwujHBmAVANMfG4BVAIx+bABWATD9bQBYBcDotwFgFcD0N/1tAFgFMPoRAGQAo5/WeASUOgOeCGH62wCwClgFjH4EABnA6EcAkAGMfgQAGcDoRwCQAYx+BAAZwOhHAJABjH4EABnA6EcAaDUDShBz7hv9CAC9Z8BC4MiPAGAhsBA48iMAWAhkwJEfAcBCoASO/AgAqRcCJTD3EQCUQAnMfQSA9CUQg41D39xHAGizBGJg6CMAiEGZ7c/OTsAkMVj6RWzmPgJA9rWg7c3ASR8BgG17cDYG1SVh9ZctG/oIAOy4HEROgnGPAMD4SegpD6sj3rhHACBWErbPQ4f/IhAAqCkPwBWXAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABAEAAABAAAAQAAAEAQAAAEAAABAAAAQBAAAAQAAAEAAABABAAAAQAAAEAQAAAEAAABAAAAQBAAACI7z9WzV3VQFeYzAAAAABJRU5ErkJggg==',
+    ];
+    $size = $_GET['app-icon'];
+    if (!is_string($size) || !isset($icons[$size])) {
+        http_response_code(404);
+        exit;
+    }
+    header('Content-Type: image/png');
+    header('Cache-Control: public, max-age=86400');
+    echo base64_decode($icons[$size], true);
     exit;
 }
 
@@ -876,7 +925,8 @@ function fresh(): array
     }
     return ['schema'=>1, 'password'=>'', 'version'=>0, 'wallets'=>[], 'transactions'=>[],
         'budgets'=>[], 'categories'=>$categories, 'schedules'=>[], 'invites'=>[],
-        'settings'=>['base'=>'EUR','theme'=>'dark','accent'=>'brand','rates'=>['EUR'=>1], 'hidden'=>false, 'appName'=>'']];
+        'settings'=>['base'=>'EUR','theme'=>'dark','accent'=>'brand','rates'=>['EUR'=>1], 'hidden'=>false, 'appName'=>'']
+            + reportPreferences([], [])];
 }
 
 /** @param mixed $value */
@@ -939,6 +989,9 @@ function withStore(callable $run)
             $state = $exists ? json_decode((string) file_get_contents($path, false, null, 0, MAX_STORE + 1), true, 512, JSON_THROW_ON_ERROR) : fresh();
             if (!is_array($state) || ($state['schema'] ?? null) !== 1) {
                 throw new RuntimeException('Invalid storage schema');
+            }
+            if (!isset($state['settings']['reportCardsVersion'])) {
+                $state['settings'] = reportPreferences([], $state['settings']) + $state['settings'];
             }
             $before = $state;
             $result = $run($state);
@@ -1006,10 +1059,10 @@ function role(array $state): array
 {
     if ($state['password'] !== '' && is_string($_SESSION['owner'] ?? null)
         && hash_equals(hash('sha256', $state['password']), $_SESSION['owner'])) {
-        return ['owner', ''];
+        return ['owner', '', true];
     }
     $invite = $state['invites'][$_SESSION['invite'] ?? ''] ?? null;
-    return $invite ? ['guest', $invite['wallet']] : ['login', ''];
+    return $invite ? ['guest', $invite['wallet'], !($invite['readOnly'] ?? false)] : ['login', '', false];
 }
 
 function publicState(array $state, string $role, string $scope): array
@@ -1023,7 +1076,7 @@ function publicState(array $state, string $role, string $scope): array
         $state['budgets'] = array_filter($state['budgets'], fn($row) => ($row['wallets'] ?? [$row['wallet']]) === [$scope]);
         $state['schedules'] = $state['invites'] = [];
     } else {
-        $state['invites'] = array_map(fn($i) => ['wallet'=>$i['wallet'],'name'=>$i['name']], $state['invites']);
+        $state['invites'] = array_map(fn($i) => ['wallet'=>$i['wallet'],'name'=>$i['name'],'readOnly'=>$i['readOnly'] ?? false], $state['invites']);
     }
     foreach ($state['categories'] as &$category) {
         $category['displayName'] = categoryAliases($category)[language() === 'ru' ? 0 : 1];
@@ -1207,7 +1260,28 @@ function settingsRecord(array $input, array $current): array
         requireInput(is_numeric($rate) && $rate >= 0.000001 && $rate <= 1_000_000, 'Проверьте валютный курс.');
         $rates[$currency] = (float)$rate;
     }
-    return compact('base','theme','accent','rates','appName') + ['hidden'=>!empty($input['hidden'])] + $current;
+    return compact('base','theme','accent','rates','appName') + ['hidden'=>!empty($input['hidden'])]
+        + reportPreferences($input, $current) + $current;
+}
+
+function reportPreferences(array $input, array $current): array
+{
+    $reportCards = $input['reportCards'] ?? $current['reportCards'] ?? REPORT_CARDS;
+    requireInput(is_array($reportCards) && count($reportCards) <= count(REPORT_CARDS), 'Проверьте список карточек статистики.');
+    foreach ($reportCards as $card) {
+        requireInput(is_string($card) && in_array($card, REPORT_CARDS, true), 'Проверьте список карточек статистики.');
+    }
+    $previousVersion = isset($input['reportCards'])
+        ? ($input['reportCardsVersion'] ?? 1)
+        : ($current['reportCardsVersion'] ?? 1);
+    if ($previousVersion === 1) {
+        $reportCards[] = 'labels';
+    }
+    $reportCards = array_values(array_intersect(REPORT_CARDS, $reportCards));
+    $reportCardsVersion = REPORT_CARDS_VERSION;
+    $reportPeriod = pick(field($input, 'reportPeriod', 20, $current['reportPeriod'] ?? 'month'),
+        ['week','month','year','all'], 'Выберите начальный период статистики.');
+    return compact('reportCards','reportPeriod','reportCardsVersion');
 }
 
 function formatAmount(int $units, string $currency): string
@@ -1342,6 +1416,29 @@ function CSVImport(array $input, array &$state): int
     return $count;
 }
 
+function replaceLabel(array &$labels, string $old, string $new): bool
+{
+    $match = array_search($old, $labels, true);
+    if ($match === false) {
+        return false;
+    }
+    if ($new === '') {
+        unset($labels[$match]);
+    } else {
+        $labels[$match] = $new;
+    }
+    $labels = array_values(array_unique($labels));
+    requireInput(strlen(implode(',', $labels)) <= 300, 'Список меток слишком длинный.');
+    return true;
+}
+
+function inviteReadOnly(array $input): bool
+{
+    $readOnly = $input['readOnly'] ?? true;
+    requireInput(is_bool($readOnly), 'Выберите права доступа по ссылке.');
+    return $readOnly;
+}
+
 function applyChange(string $action, array $in, array &$state, string $scope): array
 {
     $id = rowId($in);
@@ -1359,6 +1456,23 @@ function applyChange(string $action, array $in, array &$state, string $scope): a
             break;
         case 'deleteTransaction':
             unset($state['transactions'][$id]);
+            break;
+        case 'renameLabel':
+        case 'deleteLabel':
+            $old = field($in, 'label', 300);
+            $new = $action === 'renameLabel' ? field($in, 'name', 300) : '';
+            requireInput($old !== '' && ($action === 'deleteLabel' || ($new !== '' && strpos($new, ',') === false
+                && preg_match('/\p{Cc}/u', $new) === 0)), 'Введите одну метку.');
+            $found = false;
+            foreach ($state['transactions'] as &$row) {
+                $found = replaceLabel($row['labels'], $old, $new) || $found;
+            }
+            unset($row);
+            foreach ($state['schedules'] as &$rule) {
+                $found = replaceLabel($rule['entry']['labels'], $old, $new) || $found;
+            }
+            unset($rule);
+            requireInput($found, 'Метка больше не используется.');
             break;
         case 'combineTransfers':
             $ids = $in['ids'] ?? [];
@@ -1434,6 +1548,18 @@ function applyChange(string $action, array $in, array &$state, string $scope): a
             }
             $state['wallets'][$id ?: uid()] = $row;
             break;
+        case 'categoryOrder':
+            $order = $in['order'] ?? null;
+            requireInput(is_array($order) && count($order) === count($state['categories']),
+                'Список категорий изменился. Обновите страницу и повторите.');
+            $sorted = [];
+            foreach ($order as $categoryId) {
+                requireInput(is_string($categoryId) && isset($state['categories'][$categoryId]) && !isset($sorted[$categoryId]),
+                    'Список категорий изменился. Обновите страницу и повторите.');
+                $sorted[$categoryId] = $state['categories'][$categoryId];
+            }
+            $state['categories'] = $sorted;
+            break;
         case 'category':
             $row = categoryRecord($in);
             $old = $state['categories'][$id] ?? null;
@@ -1475,6 +1601,9 @@ function applyChange(string $action, array $in, array &$state, string $scope): a
         case 'deleteSchedule':
             unset($state['schedules'][$id]);
             break;
+        case 'reportPreferences':
+            $state['settings'] = reportPreferences(['reportCardsVersion'=>REPORT_CARDS_VERSION] + $in, $state['settings']) + $state['settings'];
+            break;
         case 'settings':
             $state['settings'] = settingsRecord($in, $state['settings']);
             break;
@@ -1483,9 +1612,14 @@ function applyChange(string $action, array $in, array &$state, string $scope): a
             wallet($state, $wallet);
             $name = field($in, 'name', 160);
             requireInput($name !== '', 'Введите имя участника или название доступа.');
+            $readOnly = inviteReadOnly($in);
             $token = bin2hex(random_bytes(24));
-            $state['invites'][hash('sha256', $token)] = compact('wallet','name');
-            return compact('token');
+            $state['invites'][hash('sha256', $token)] = compact('wallet','name','readOnly');
+            return compact('token','readOnly');
+        case 'inviteAccess':
+            requireInput(isset($state['invites'][$id]), 'Ссылка доступа недействительна или отозвана.');
+            $state['invites'][$id]['readOnly'] = inviteReadOnly($in);
+            break;
         case 'revoke':
             unset($state['invites'][$id]);
             break;
@@ -1585,10 +1719,10 @@ if (isset($_GET['api'])) {
             header('X-MM-CSRF: ' . $csrf);
         }
         $result = withStore(function (array &$state) use ($method, $input): array {
-            [$role,$scope] = role($state);
+            [$role,$scope,$canEdit] = role($state);
             $action = $method === 'POST' ? field($input, 'action') : field($_GET, 'api');
             $extra = [];
-            if ($action === 'ocr' && $method === 'POST' && $role !== 'login' && ocrPath() !== '') {
+            if ($action === 'ocr' && $method === 'POST' && $canEdit && ocrPath() !== '') {
                 return ['ocrRequest'=>field($input, 'receipt', 450_000)];
             }
             if ($method === 'GET' && $action === 'state' && $role === 'login') {
@@ -1621,13 +1755,15 @@ if (isset($_GET['api'])) {
                 $_SESSION['owner'] = hash('sha256', $state['password']);
                 unset($_SESSION['invite']);
                 $role = 'owner';
+                $scope = '';
+                $canEdit = true;
             } elseif ($action === 'join' && $method === 'POST') {
                 $hash = hash('sha256', field($input, 'token'));
                 requireInput(isset($state['invites'][$hash]), 'Ссылка доступа недействительна или отозвана.');
                 if ($role !== 'owner') {
                     session_regenerate_id(true);
                     $_SESSION['invite'] = $hash;
-                    [$role,$scope] = role($state);
+                    [$role,$scope,$canEdit] = role($state);
                 }
             } elseif ($action === 'logout' && $method === 'POST') {
                 unset($_SESSION['owner'], $_SESSION['invite']);
@@ -1636,6 +1772,9 @@ if (isset($_GET['api'])) {
             } elseif ($role === 'login') {
                 return ['failure'=>['code'=>'auth_required','error'=>'Войдите в приложение.'], 'status'=>401];
             } elseif ($method === 'POST') {
+                if (!$canEdit) {
+                    return ['failure'=>['code'=>'forbidden','error'=>'Доступ по ссылке разрешён только для просмотра.'], 'status'=>403];
+                }
                 if (!is_int($input['version'] ?? null) || $input['version'] !== $state['version']) {
                     return ['failure'=>['code'=>'version_conflict',
                         'error'=>'Данные изменились на другом экране. Обновите страницу и повторите.'], 'status'=>409];
@@ -1672,7 +1811,7 @@ if (isset($_GET['api'])) {
                     'Фото чека недоступно.');
                 return ['receipt'=>$row['receipt']];
             }
-            return compact('role','scope') + $extra + ['data'=>publicState($state, $role, $scope), 'today'=>date('Y-m-d'), 'ocr'=>ocrPath() !== ''];
+            return compact('role','scope','canEdit') + $extra + ['data'=>publicState($state, $role, $scope), 'today'=>date('Y-m-d'), 'ocr'=>$canEdit && ocrPath() !== ''];
         });
         if (isset($result['failure'])) {
             respond($result['failure'], $result['status']);
@@ -1708,8 +1847,11 @@ if (isset($_GET['api'])) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Money Manager">
 <meta name="theme-color" content="#000000">
 <meta name="csrf" content="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+<link rel="manifest" href="?manifest=1">
+<link rel="apple-touch-icon" sizes="180x180" href="?app-icon=180">
 <title>Money Manager</title>
 <style>
 /* ============================================================================
@@ -6454,30 +6596,106 @@ button.wl-summary{width:100%;padding:0 0 10px;text-align:start;border-radius:var
 .mm-block { background:var(--surface); border-radius:var(--r-card); overflow:hidden; }
 .mm-row { display:flex; gap:10px; width:100%; align-items:center; min-height:59px; padding:10px 12px; text-align:start; }
 .mm-row + .mm-row { border-top:var(--hair) solid var(--sep-op); }
+.mm-tx-item + .mm-tx-item { border-top:var(--hair) solid var(--sep-op); }
+.mm-label-filter { display:flex; align-items:center; gap:8px; }
+.mm-label-filter .mm-picker { flex:1; min-width:0; }
+.mm-label-chips { display:flex; flex-wrap:wrap; gap:3px 6px; min-width:0; }
+.mm-tx-item .mm-label-chips { padding:0 12px 9px; }
+.mm-label-chip { max-width:100%; min-height:32px; border-radius:999px; padding:4px 11px; background:var(--acc-soft); color:var(--acc-ink); font-size:var(--fs-footnote); text-align:start; overflow-wrap:anywhere; }
+.mm-label-chip:active { background:var(--acc-line); }
+.mm-read-note { white-space:pre-wrap; overflow-wrap:anywhere; }
 button.mm-row:active { background:var(--surface-2); }
 .mm-row .mm-amount { margin-inline-start:auto; font-size:var(--fs-subhead); font-weight:600; max-width:44%; text-align:end; overflow-wrap:anywhere; }
 .mm-row .icn.mm-chev { color:var(--label-2); }
 .mm-row-art { position:relative; flex:none; }
 .mm-row-receipt { position:absolute; right:-3px; bottom:-3px; box-sizing:content-box; padding:2px; border-radius:4px; background:var(--surface); color:var(--acc-ink); font-size:11px; }
-.mm-bars { height:104px; display:flex; gap:7px; align-items:end; margin:10px 0 7px; padding-top:5px; background:repeating-linear-gradient(to top,var(--sep-op) 0 1px,transparent 1px 33.333%); }
-.mm-bars > i { flex:1; border-radius:4px 4px 2px 2px; min-height:2px; background:var(--acc); opacity:.64; }
-.mm-bars > i:nth-child(even) { opacity:.9; }
+.mm-chart-preview { min-height:1.45em; margin-top:12px; }
+.mm-bars { height:104px; display:flex; align-items:stretch; margin:5px 0 7px; background:repeating-linear-gradient(to top,var(--sep-op) 0 1px,transparent 1px 33.333%); }
+.mm-chart-bar { flex:1; position:relative; min-width:0; display:flex; align-items:end; padding:4px 3px 0; border-radius:4px; }
+.mm-chart-bar i { width:100%; min-height:2px; border-radius:4px 4px 2px 2px; background:var(--acc); opacity:.58; pointer-events:none; }
+.mm-chart-bar:nth-child(even) i { opacity:.76; }
+.mm-chart-bar:is(:focus-visible,[aria-pressed=true]) { background:var(--acc-soft); }
+.mm-chart-bar:is(:focus-visible,[aria-pressed=true]) i { opacity:1; }
+@media (hover:hover) { .mm-chart-bar:hover { background:var(--acc-soft); } .mm-chart-bar:hover i { opacity:1; } }
 .mm-plot-caption { display:flex; justify-content:space-between; gap:8px; }
+.mm-analytics-head { margin-bottom:13px; }
+.mm-analytics-head h2 { font-size:var(--fs-title3); }
+.mm-analytics-head .mm-hint { margin-top:3px; }
+.mm-report-label-list, .mm-report-label-more, .mm-label-report > p { margin-top:10px; }
+.mm-report-label { display:flex; gap:9px; align-items:center; width:100%; min-height:56px; padding:8px 3px; border-bottom:var(--hair) solid var(--sep); text-align:start; }
+.mm-report-label:active { background:var(--surface-2); }
+.mm-report-label .mm-amount { max-width:42%; overflow-wrap:anywhere; text-align:end; font-size:var(--fs-subhead); font-weight:600; }
+.mm-report-label .mm-chev { color:var(--label-2); }
+.mm-report-label-bar { display:block; height:4px; background:var(--surface-3); border-radius:4px; margin-top:5px; overflow:hidden; }
+.mm-report-label-bar i { display:block; height:100%; background:var(--purple); border-radius:inherit; }
+.mm-report-label-more summary { padding:8px 3px; color:var(--acc-ink); cursor:pointer; font-size:var(--fs-subhead); }
+.mm-report-figures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.mm-report-figure { padding:11px 10px; border-radius:12px; background:var(--surface-2); overflow-wrap:anywhere; }
+.mm-report-figure strong { display:block; margin-top:5px; font-size:var(--fs-title3); }
+.mm-compare-row { display:flex; min-height:51px; align-items:center; gap:9px; padding:7px 0; }
+.mm-compare-row + .mm-compare-row { border-top:var(--hair) solid var(--sep); }
+.mm-compare-values { min-width:0; max-width:55%; text-align:end; overflow-wrap:anywhere; }
+.mm-flow-key { display:flex; flex-wrap:wrap; gap:8px 14px; color:var(--label-2); font-size:var(--fs-footnote); }
+.mm-flow-key span { display:flex; gap:6px; align-items:center; }
+.mm-flow-key i, .mm-flow-bar.income i { background:var(--green); }
+.mm-flow-key i { width:8px; height:8px; border-radius:50%; }
+.mm-flow-key span:nth-child(2) i, .mm-flow-bar.expense i { background:var(--orange); }
+.mm-flow { gap:3px; height:120px; }
+.mm-flow-pair { display:flex; flex:1; min-width:0; }
+.mm-flow-bar { padding-inline:1px; }
+.mm-heat-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.mm-heat-grid[aria-hidden] { margin-bottom:4px; color:var(--label-2); font-size:var(--fs-footnote); text-align:center; }
+.mm-heat-day { display:grid; place-items:center; min-height:34px; border-radius:8px; font-size:var(--fs-footnote); font-variant-numeric:tabular-nums; background:var(--surface-2); background:color-mix(in srgb,var(--acc) var(--heat),var(--surface-2)); }
+.mm-heat-day.high { color:var(--on-acc); font-weight:700; }
+.mm-heat-day:is(:focus-visible,[aria-pressed=true]) { outline:2px solid var(--acc-ink); outline-offset:-2px; }
+.mm-trend-plot { position:relative; height:132px; margin:5px 0 7px; background:repeating-linear-gradient(to top,var(--sep-op) 0 1px,transparent 1px 33.333%); }
+.mm-trend-plot canvas { display:block; width:100%; height:100%; color:var(--acc-ink); }
+.mm-trend-targets { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; position:absolute; inset:0; }
+.mm-trend-targets button { min-width:0; border-radius:5px; }
+.mm-trend-targets button:is(:hover,:focus-visible) { background:var(--acc-soft); }
+.mm-form .mm-panel-options { display:grid; }
+.mm-form .mm-panel-option { position:relative; display:flex; align-items:center; min-height:54px; gap:10px; padding:6px 0; color:var(--label); font-size:var(--fs-subhead); cursor:pointer; }
+.mm-panel-option + .mm-panel-option { border-top:var(--hair) solid var(--sep); }
+.mm-panel-option input { position:absolute; opacity:0; }
+.mm-panel-switch { flex:none; position:relative; width:40px; height:24px; border-radius:30px; background:var(--surface-3); }
+.mm-panel-switch::after { content:""; position:absolute; inset:3px auto auto 3px; width:18px; height:18px; border-radius:50%; background:var(--label-2); }
+.mm-panel-option input:checked + .mm-panel-switch { background:var(--acc); }
+.mm-panel-option input:checked + .mm-panel-switch::after { inset-inline-start:19px; background:var(--on-acc); }
+.mm-panel-option input:focus-visible + .mm-panel-switch { outline:2px solid var(--acc-ink); outline-offset:3px; }
+.mm-settings-search { display:flex; align-items:center; gap:8px; padding-inline:12px; border-radius:var(--r-card); background:var(--surface-2); color:var(--label-2); }
+.mm-settings-search .field { min-width:0; flex:1; padding-inline:0; background:transparent; }
 .mm-filter { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .mm-filter .mm-picker { flex:1; min-width:135px; }
 .mm-filter .mm-picker-trigger { background:var(--surface-2); }
 .mm-date-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:10px; }
 .mm-date-controls label { display:grid; gap:5px; min-width:0; font-size:var(--fs-footnote); color:var(--label-2); }
 .mm-selection { margin:8px 0; }
+.mm-select-circle { display:grid; place-items:center; flex:none; width:21px; height:21px; color:var(--acc-ink); }
+.mm-select-circle:empty { border:1.5px solid var(--label-3); border-radius:50%; }
+.mm-select-circle .icn { font-size:21px; }
 .mm-empty { padding:17px 15px; color:var(--label-2); font-size:var(--fs-subhead); }
 .mm-pbar { margin-top:10px; }
 .mm-pbar i { background:var(--acc); }
 .mm-pbar.over i { background:var(--orange); }
 .mm-donut { display:grid; place-items:center; width:120px; aspect-ratio:1; flex:none; border-radius:50%; }
-.mm-donut > div { width:82px; height:82px; border-radius:50%; display:grid; place-content:center; text-align:center; background:var(--surface); }
+.mm-donut-core { width:82px; height:82px; border-radius:50%; display:grid; place-content:center; text-align:center; background:var(--surface); }
 .mm-stats { display:flex; align-items:center; gap:16px; }
 .mm-stat-line { display:flex; align-items:center; gap:6px; justify-content:space-between; font-size:var(--fs-subhead); }
 .mm-stat-line + .mm-stat-line { margin-top:8px; }
+button.mm-stat-line { width:100%; min-height:26px; padding:2px 4px; border-radius:5px; text-align:start; }
+button.mm-stat-line:active { background:var(--surface-2); }
+.mm-chart-details > .btn, .mm-chart-details > .mm-empty { margin-top:12px; }
+.mm-chart-details .card { margin-bottom:0; }
+.mm-sort-list { overflow:visible; }
+.mm-sort-row { display:flex; position:relative; align-items:center; gap:9px; min-height:54px; padding:8px 10px; background:var(--surface); transition:transform var(--fast) var(--ease); }
+.mm-sort-row + .mm-sort-row { border-top:var(--hair) solid var(--sep); }
+.mm-sort-row:first-child { border-radius:var(--r-card) var(--r-card) 0 0; }
+.mm-sort-row:last-child { border-radius:0 0 var(--r-card) var(--r-card); }
+.mm-sort-row.mm-sort-dragging { z-index:2; transition:none; background:var(--surface-2); box-shadow:0 6px 14px #0005; }
+.mm-sort-controls { display:flex; align-items:center; gap:5px; flex:none; }
+.mm-sort-controls .iconbtn { width:30px; height:34px; background:var(--surface-2); }
+.mm-sort-controls .iconbtn::before { inset:-4px -2px; }
+.mm-sort-handle { cursor:grab; touch-action:none; }
 .mm-stat-dot { width:8px; height:8px; flex:none; border-radius:50%; }
 .mm-form { display:grid; gap:13px; }
 .mm-form label, .mm-field-group { display:grid; align-content:start; gap:5px; min-width:0; color:var(--label-2); font-size:var(--fs-footnote); }
@@ -6541,13 +6759,21 @@ dialog.mm-sheet { padding-top:0; }
 .mm-receipt + .mm-check { margin-top:8px; }
 .mm-login { padding-top:clamp(32px,15vh,112px); }
 .mm-login .btn { margin-top:4px; }
+.mm-login-install { margin:9px 3px 4px; }
+.mm-install { display:grid; gap:13px; }
+.mm-install-icon { flex:none; border-radius:12px; }
+.mm-install-steps { padding:12px 14px; border-radius:var(--r-card); background:var(--surface); }
+.mm-install-steps h4 { font-size:var(--fs-body); margin-bottom:8px; }
+.mm-install-steps ol { padding-inline-start:1.35rem; }
+.mm-install-steps li { padding-inline-start:3px; margin-block:7px; color:var(--label-2); font-size:var(--fs-subhead); }
+.mm-install-steps li:last-child { margin-bottom:0; }
 .mm-language { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin:15px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); }
 .mm-language a { display:inline-flex; align-items:center; min-height:40px; padding:4px 11px; border-radius:var(--r); color:var(--label); background:var(--surface); }
 .mm-language a[aria-current] { color:var(--acc-ink); background:color-mix(in srgb,var(--acc) 13%,var(--surface)); }
 .mm-source { display:block; margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); width:fit-content; }
 #mm-toast { position:fixed; z-index:70; bottom:calc(95px + var(--sab)); inset-inline:16px; width:fit-content; max-width:min(500px,calc(100% - 32px)); margin:auto; padding:11px 15px; border-radius:var(--r); background:var(--surface-raised); color:var(--label); box-shadow:0 3px 20px #0006; }
 @media (min-width:620px) { :root { --pad:20px; } #app { padding-top:calc(20px + var(--sat)); } }
-@media (max-width:375px) { .mm-donut{width:93px} .mm-donut>div{width:66px;height:66px} .mm-stats{gap:10px} }
+@media (max-width:375px) { .mm-donut{width:93px} .mm-donut-core{width:66px;height:66px} .mm-stats{gap:10px} }
 @media (max-width:355px) { .mm-snapshot{gap:8px} .mm-snapshot-art .mm-mini + .mm-mini{display:none} .mm-balance-head .mm-wallet-art{width:58px} .mm-wallet-art .mm-mini{right:16px} .mm-date{padding-inline:8px;gap:4px} }
 @media (max-width:319px) { .mm-date > .icn{display:none} }
 @media (prefers-reduced-motion:reduce) { .mm-sheet { animation:none; } }
@@ -6645,6 +6871,7 @@ const upstreamIcons = {
   "chevronRight": "<path d=\"m9.6 5.6 6.6 6.4-6.6 6.4\" />",
   "chevronLeft": "<path d=\"m14.4 5.6-6.6 6.4 6.6 6.4\" />",
   "chevronDown": "<path d=\"m5.6 9.4 6.4 6.2 6.4-6.2\" />",
+  "chevronUp": "<path d=\"m5.6 14.6 6.4-6.2 6.4 6.2\" />",
   "list": "<path d=\"M8.4 6.6h11.2M8.4 12h11.2M8.4 17.4h11.2M4.6 6.6h.01M4.6 12h.01M4.6 17.4h.01\" />",
   "gift": "<rect x=\"4.4\" y=\"9.6\" width=\"15.2\" height=\"10.4\" rx=\"1.8\" /><path d=\"M3.8 9.6h16.4M12 9.6V20M12 9.6C10.9 6.8 7.6 5.4 6.8 7.3c-.6 1.6 1.9 2.3 5.2 2.3Zm0 0c1.1-2.8 4.4-4.2 5.2-2.3.6 1.6-1.9 2.3-5.2 2.3Z\" />",
   "moon": "<path d=\"M19.4 14.2A7.8 7.8 0 0 1 9.8 4.6a8.2 8.2 0 1 0 9.6 9.6Z\" />",
@@ -6693,8 +6920,6 @@ const russian = {
   "The request failed.": "Запрос не выполнен.",
   "Source code · AGPL‑3.0": "Исходный код · AGPL‑3.0",
   "Wallet": "Кошелёк",
-  "Selected": "Выбрано",
-  "Not selected": "Не выбрано",
   "Expense chart": "График расходов",
   "Income chart": "График доходов",
   "This week": "Эта неделя",
@@ -6931,6 +7156,64 @@ const russian = {
   "Saved.": "Сохранено.",
   "Language": "Язык",
   "App name": "Название приложения",
+  "Cancel selection": "Отменить выбор",
+  "Install app": "Установить приложение",
+  "Add Money Manager to your home screen": "Добавить Money Manager на главный экран",
+  "Open this page in Safari and tap Share.": "Откройте страницу в Safari и нажмите «Поделиться».",
+  "Choose Add to Home Screen.": "Выберите «На экран „Домой“».",
+  "If shown, turn on Open as Web App, then tap Add.": "Если есть переключатель «Открывать как веб-приложение», включите его и нажмите «Добавить».",
+  "Open this page in Chrome and tap the ⋮ menu.": "Откройте страницу в Chrome и нажмите ⋮.",
+  "Choose Install app or Add to Home Screen, then confirm.": "Выберите «Установить приложение» или «Добавить на главный экран» и подтвердите.",
+  "The app needs a connection to this server to view and save your finances.": "Чтобы просматривать и сохранять данные, приложению нужно подключение к серверу.",
+  "Open this site over HTTPS to install it on a phone.": "Для установки на телефон откройте сайт по HTTPS.",
+  "Sort categories": "Порядок категорий",
+  "Sort A–Z": "По алфавиту",
+  "Drag the handles to change the order.": "Перетащите категории за ручки, чтобы изменить порядок.",
+  "Move up": "Переместить выше",
+  "Move down": "Переместить ниже",
+  "Drag to reorder": "Перетащить для сортировки",
+  "Select a bar for details.": "Нажмите на столбец, чтобы увидеть подробности.",
+  "Chart details": "Подробности графика",
+  "View category breakdown": "Открыть разбивку по категориям",
+  "View transactions": "Открыть операции",
+  "Recent entries in this selection": "Последние операции в этой выборке",
+  "Key figures": "Основные показатели",
+  "Period comparison": "Сравнение периодов",
+  "Cash flow": "Доходы и расходы по времени",
+  "Balance history": "История баланса",
+  "Spending calendar": "Календарь расходов",
+  "Category breakdown": "Разбивка по категориям",
+  "No-spend days": "Дни без расходов",
+  "Daily spending": "Расходы в день",
+  "Savings rate": "Доля сбережений",
+  "Previous:": "Ранее:",
+  "Select a day for details.": "Нажмите на день, чтобы увидеть подробности.",
+  "Balance on this date": "Баланс на эту дату",
+  "Customize statistics": "Настроить статистику",
+  "Default period": "Период по умолчанию",
+  "Cards and default period": "Карточки и период по умолчанию",
+  "Display": "Отображение",
+  "Finance management": "Управление финансами",
+  "Data and access": "Данные и доступ",
+  "Search settings": "Поиск по настройкам",
+  "No matching settings.": "Ничего не найдено.",
+  "All labels": "Все метки",
+  "Filter by label": "Операции с меткой",
+  "Manage labels": "Управление метками",
+  "Find, rename, or remove labels": "Поиск, переименование и удаление меток",
+  "No labels yet.": "Меток пока нет.",
+  "Rename label": "Переименовать метку",
+  "Remove label": "Удалить метку",
+  "Remove label?": "Удалить метку?",
+  "Remove {label} from all transactions and schedules?": "Удалить {label} из всех операций и запланированных платежей?",
+  "View only": "Только просмотр",
+  "Can edit": "Можно редактировать",
+  "Anyone with the link can view this wallet’s income and expenses.": "Любой, у кого есть ссылка, может просматривать доходы и расходы этого кошелька.",
+  "Anyone with the link can add, edit, and delete this wallet’s income and expenses.": "Любой, у кого есть ссылка, может добавлять, редактировать и удалять доходы и расходы этого кошелька.",
+  "Transaction details": "Детали операции",
+  "No labeled transactions in this period.": "За этот период нет операций с метками.",
+  "Show more labels": "Показать ещё метки",
+  "Transactions with several labels appear under each one.": "Операция с несколькими метками учитывается в каждой из них.",
   "Choose an option": "Выберите вариант",
   "Search options": "Поиск по списку",
   "No matching options.": "Ничего не найдено.",
@@ -6956,6 +7239,7 @@ const periods = {once:t("Once"),weekly:t("Weekly"),monthly:t("Monthly"),yearly:t
 const categoryIcons = {tag:t("Label"),basket:t("Groceries"),cup:t("Dining"),car:t("Transport"),home:t("Home expenses"),bag:t("Shopping"),heart:t("Health"),spark:t("Entertainment"),wallet:t("Money"),card:t("Card"),plane:t("Travel"),gift:t("Gifts"),leaf:t("Miscellaneous")};
 const aliases = {home:'house',settings:'gear',search:'magnifier',back:'chevronLeft',next:'chevronRight',close:'xmark',spark:'sparkles'};
 const financeIcons = {
+  grip:'<path d="M9 6h.01m6 0h.01M9 12h.01m6 0h.01M9 18h.01m6 0h.01" stroke-width="2.7"/>',
   wallet:'<rect x="3.5" y="6" width="17" height="13" rx="2.6"/><path d="M4.6 6 16 3.8M20.5 10.1h-5.3a2.4 2.4 0 0 0 0 4.8h5.3m-4.9-2.4h.1"/>',
   card:'<rect x="3.5" y="5.5" width="17" height="13" rx="2.4"/><path d="M3.5 9.5h17M6.5 15h4"/>',
   basket:'<path d="M3.5 10h17l-2.3 8.3a1.6 1.6 0 0 1-1.6 1.2H7.4a1.6 1.6 0 0 1-1.6-1.2L3.5 10Zm4-1L10 4.5M16.5 9 14 4.5m-4.5 8v3.8m5-3.8v3.8"/>',
@@ -6996,6 +7280,7 @@ let weekOffset = 0;
 let day = '';
 let statRange = 'month';
 let statType = 'expense';
+let labelReportType = 'expense';
 let statsWallet='';
 let statsFrom='';
 let statsTo='';
@@ -7003,6 +7288,7 @@ let walletFilter = '';
 let txType = '';
 let q = '';
 let catFilter = '';
+let labelFilter = '';
 let txFrom = '';
 let txTo = '';
 let selectionMode = false;
@@ -7013,6 +7299,64 @@ let submitter;
 let gesture;
 let requestBusy = false;
 const userTheme = matchMedia('(prefers-color-scheme:light)');
+const standaloneMode=matchMedia('(display-mode: standalone)');
+let installPrompt;
+let installedHere=false;
+
+function syncInstallButtons() {
+  const installed=installedHere||standaloneMode.matches||navigator.standalone===true;
+  document.querySelectorAll('[data-act=installApp]').forEach(button=>button.hidden=installed);
+}
+window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();
+  installPrompt=event;
+});
+window.addEventListener('appinstalled',()=>{
+  installPrompt=undefined;
+  installedHere=true;
+  syncInstallButtons();
+});
+standaloneMode.addEventListener('change',syncInstallButtons);
+
+function installHelp() {
+  const apple=/iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const android=/Android/i.test(navigator.userAgent);
+  const steps=(title,items)=>`<section class="mm-install-steps"><h4>${title}</h4>
+    <ol>${items.map(item=>`<li>${esc(item)}</li>`).join('')}</ol></section>`;
+  const iphone=steps('iPhone / iPad',[
+    t('Open this page in Safari and tap Share.'),
+    t('Choose Add to Home Screen.'),
+    t('If shown, turn on Open as Web App, then tap Add.'),
+  ]);
+  const chrome=steps('Android',[
+    t('Open this page in Chrome and tap the ⋮ menu.'),
+    t('Choose Install app or Add to Home Screen, then confirm.'),
+  ]);
+  showDialog(t('Install app'),`<div class="mm-install">
+    <div class="mm-actions"><img class="mm-install-icon" src="?app-icon=180" width="48" height="48" alt=""><strong>${t('Add Money Manager to your home screen')}</strong></div>
+    ${apple?iphone:android?chrome:iphone+chrome}
+    ${window.isSecureContext?'':`<p class="mm-hint">${t('Open this site over HTTPS to install it on a phone.')}</p>`}
+    <p class="mm-hint">${t('The app needs a connection to this server to view and save your finances.')}</p>
+  </div>`);
+}
+async function installApp() {
+  const prompt=installPrompt;
+  if (!prompt) {
+    installHelp();
+    return;
+  }
+  installPrompt=undefined;
+  try {
+    const result=await prompt.prompt();
+    const choice=result?.outcome?result:await prompt.userChoice;
+    if (choice?.outcome==='accepted') {
+      installedHere=true;
+      syncInstallButtons();
+    }
+  } catch {
+    installHelp();
+  }
+}
 
 function theme() {
   const {theme='dark',accent='brand'} = S.settings || {};
@@ -7021,8 +7365,9 @@ function theme() {
   document.documentElement.dataset.accent = accent;
   document.querySelector('[name=theme-color]').content = effective === 'light' ? '#f2f2f7' : '#000000';
 }
-userTheme.addEventListener('change', theme);
+userTheme.addEventListener('change',()=>{theme();paintBalanceTrends();});
 const owner = () => session.role === 'owner';
+const canEdit = () => owner() || session.canEdit === true;
 const rowList = key => obj(S[key]);
 const wallets = (archived=false) => rowList('wallets').filter(([,w])=>archived || !w.archived);
 const walletChoice = ([id,w]) => ({id,label:`${w.name} · ${w.currency}`,icon:walletGlyph[w.kind],color:w.color});
@@ -7057,8 +7402,8 @@ const human = (date, opts={day:'numeric', month:'long'}) => new Intl.DateTimeFor
 const txs = () => rowList('transactions').reverse().sort(([,x],[,y])=>y.date.localeCompare(x.date));
 const matches = (selection,...values) => Array.isArray(selection)
   ? selection.length===0 || values.some(v=>selection.includes(v)) : !selection || values.includes(selection);
-const timebox = (from,to,type='',wallet='',category='') => txs().filter(([,t]) => t.date >= from && t.date <= to &&
-  (!type || t.type===type) && matches(wallet,t.wallet,t.to) && matches(category,t.category));
+const timebox = (from,to,type='',wallet='',category='',label='') => txs().filter(([,t]) => t.date >= from && t.date <= to &&
+  (!type || t.type===type) && matches(wallet,t.wallet,t.to) && matches(category,t.category) && (!label || t.labels.includes(label)));
 function summed(rows, c) {
   let n=0, missing=false;
   for (const [,t] of rows) {
@@ -7124,8 +7469,10 @@ async function saveChange(payload) {
   }
 }
 function accept(response) {
+  const isNewSession=!S.settings || session.role!==response.role || session.scope!==response.scope;
   session=response;
   S=response.data || {};
+  if (isNewSession && S.settings) statRange=S.settings.reportPeriod || 'month';
   today=response.today || today;
   document.title=appName();
   theme();
@@ -7138,29 +7485,38 @@ function languageLinks() {
 const sourceLink = () => `<a class="mm-source" href="?source=1">${t("Source code · AGPL‑3.0")}</a>`;
 const pageHead = (title,subtitle='',actions='') => `<header class="hdr"><div><h1>${esc(title)}</h1>${subtitle ? `<p class="sub">${esc(subtitle)}</p>` : ''}</div>${actions? `<div class="hdr-actions">${actions}</div>`:''}</header>`;
 const iconButton = (glyph,label,action,id='') => `<button type="button" class="iconbtn" data-act="${action}" data-id="${esc(id)}" aria-label="${esc(label)}">${icon(glyph)}</button>`;
-const btn = (label, action, id='', style='tinted sm') => `<button type="button" class="btn ${style}" data-act="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
+const btn = (label, action, id='', style='tinted sm', disabled=false) => `<button type="button" class="btn ${style}" data-act="${action}" data-id="${esc(id)}"${disabled?' disabled':''}>${esc(label)}</button>`;
 const section = (title,action='') => `<div class="mm-section mm-between"><h2>${esc(title)}</h2>${action}</div>`;
 const tile = (glyph,color='') => `<span class="mm-tile" ${color?`data-color="${esc(color)}"`:''}>${icon(glyph)}</span>`;
 const mini = (glyph,color='') => `<span class="mm-mini" data-color="${esc(color)}" aria-hidden="true">${icon(glyph)}</span>`;
 const walletArt = (glyph='wallet',color='brand',small=false) => `<span class="mm-wallet-art${small?' small':''}" data-color="${esc(color)}" aria-hidden="true">${mini(glyph)}${mini(glyph==='coin'?'coin':'card')}${icon('spark')}</span>`;
 const empty = text => `<div class="mm-block mm-empty">${esc(text)}</div>`;
-function row(glyph,color,title,subtitle,action='',id='',end='',illustration='') {
+function row(glyph,color,title,subtitle,action='',id='',end='',illustration='',pressed=null) {
   const html = `${illustration || tile(glyph,color)}<span class="mm-grow"><span>${esc(title)}</span>${subtitle?`<span class="mm-meta">${esc(subtitle)}</span>`:''}</span>${end || (action?icon('next','mm-chev'):'')}`;
   if (!action) return `<div class="mm-row">${html}</div>`;
-  return `<button type="button" class="mm-row" data-act="${action}" data-id="${esc(id)}">${html}</button>`;
+  return `<button type="button" class="mm-row" data-act="${action}" data-id="${esc(id)}"${pressed===null?'':` aria-pressed="${pressed}"`}>${html}</button>`;
 }
 const block = rows => `<div class="mm-block">${rows.join('')}</div>`;
 const pill = (color,value) => `<span class="mm-amount ${color}">${esc(value)}</span>`;
 const currentWallet = id => S.wallets[id]?.name || t("Wallet");
 const nameOf = entry => entry.name || (entry.category ? categoryName(S.categories[entry.category]) : typeNames[entry.type]);
-function txRow([id,t], compact=false) {
-  const c=S.categories[t.category];
-  const sign=t.type==='income'?'+':t.type==='expense'?'−':'';
-  const sub = (compact||!c ? currentWallet(t.wallet) : [currentWallet(t.wallet),categoryName(c)].join(' · '))
-    + (t.type==='transfer' ? ' → ' + currentWallet(t.to) : '') + (t.labels?.length ? ' · ' + t.labels.map(x=>'#'+x).join(' ') : '');
-  return row(t.type==='transfer'?'swap':c?.icon || 'tag',c?.color || 'sky',nameOf(t),sub, selectionMode?'selectTx':'tx',id,
-    selectionMode ? `<span aria-label="${selected.has(id)?t("Selected"):t("Not selected")}">${icon(selected.has(id)?'checkCircle':'plus')}</span>` : pill(t.type==='income'?'mm-income':'',sign+money(t.amount,S.wallets[t.wallet].currency)),
-    t.hasReceipt?`<span class="mm-row-art">${tile(c?.icon||'tag',c?.color||'sky')}${icon('receipt','mm-row-receipt')}</span>`:'');
+const labelText = label => label.startsWith('#')?label:'#'+label;
+function labelChips(labels) {
+  if (!labels?.length) return '';
+  return `<div class="mm-label-chips" aria-label="${t('Labels')}">${labels.map(label=>
+    `<button type="button" class="mm-label-chip" data-act="labelHistory" data-id="${esc(label)}" aria-label="${esc(t('Filter by label')+' '+labelText(label))}">${esc(labelText(label))}</button>`).join('')}</div>`;
+}
+function txRow([id,entry], {compact=false,select=false,showDate=false}={}) {
+  const c=S.categories[entry.category];
+  const sign=entry.type==='income'?'+':entry.type==='expense'?'−':'';
+  const sub = (showDate?chartDateRange(entry.date,entry.date)+' · ':'')
+    + (compact||!c ? currentWallet(entry.wallet) : [currentWallet(entry.wallet),categoryName(c)].join(' · '))
+    + (entry.type==='transfer' ? ' → ' + currentWallet(entry.to) : '');
+  const checked=select?selected.has(id):null;
+  const main=row(entry.type==='transfer'?'swap':c?.icon || 'tag',c?.color || 'sky',nameOf(entry),sub,select?'selectTx':'tx',id,
+    select?`<span class="mm-select-circle" aria-hidden="true">${checked?icon('checkCircle'):''}</span>`:pill(entry.type==='income'?'mm-income':'',sign+money(entry.amount,S.wallets[entry.wallet].currency)),
+    entry.hasReceipt?`<span class="mm-row-art">${tile(c?.icon||'tag',c?.color||'sky')}${icon('receipt','mm-row-receipt')}</span>`:'',checked);
+  return `<div class="mm-tx-item">${main}${select?'':labelChips(entry.labels)}</div>`;
 }
 function seg(items, on, action) {
   const index=Math.max(0,items.findIndex(i=>i[0]===on));
@@ -7217,7 +7573,7 @@ function openPicker(trigger) {
   const multiple=wrapper.hasAttribute('data-multiple');
   const values=new Set(Array.from(wrapper.querySelectorAll('input'),input=>input.value));
   activePicker={trigger,wrapper,name,items,multiple,values};
-  const search=items.length>8||['category','categories'].includes(name);
+  const search=items.length>8||['category','categories','label'].includes(name);
   pickerDialog.innerHTML=`<div class="mm-sheet-handle" aria-hidden="true"><div class="grab"></div></div>
     <div class="mm-sheet-head"><h3 id="mm-picker-title">${esc(title)}</h3><button class="iconbtn" data-picker-close autofocus aria-label="${t('Close')}">${icon('close')}</button></div>
     ${search?`<div class="picker-search kb-lift"><input class="field" type="search" data-picker-search aria-label="${t('Search options')}" placeholder="${t('Search options')}"></div>`:''}
@@ -7257,18 +7613,88 @@ function applyPicker(values) {
   }
 }
 function spendingBars(from,to,currency,type='expense',wallet='') {
-  const dates = [], vals = [];
+  const buckets=[];
+  const entries=timebox(from,to,type,wallet);
   const length=Math.round((dateObj(to)-dateObj(from))/86400000)+1;
   const size=Math.max(1,Math.ceil(length/12));
   for (let i=0;i<length;i+=size) {
     const start=shift(from,i);
     const end=shift(from,Math.min(length-1,i+size-1));
-    dates.push([start,end]);
-    vals.push(summed(timebox(start,end,type,wallet),currency));
+    const rows=entries.filter(([,entry])=>entry.date>=start&&entry.date<=end);
+    buckets.push({start,end,total:summed(rows,currency)});
   }
-  const max=Math.max(1,...vals.map(v=>v ?? 0));
-  return `<div class="mm-bars" role="img" aria-label="${type==='expense'?t("Expense chart"):t("Income chart")}">${vals.map((v,i)=>`<i style="height:${Math.max(2,100*(v ?? 0)/max)}%" title="${esc(human(dates[i][0])+ ' · '+valueText(v,currency))}"></i>`).join('')}</div>
-  <div class="mm-plot-caption mm-hint"><span>${human(from)}</span><span>${human(to)}</span></div>`;
+  const max=Math.max(1,...buckets.map(b=>b.total??0));
+  const label=type==='expense'?t('Expense chart'):t('Income chart');
+  return `<figure data-time-chart data-chart-type="${type}" data-chart-wallet="${esc(wallet)}" data-chart-currency="${currency}">
+    <figcaption class="mm-chart-preview mm-hint" data-chart-preview>${t('Select a bar for details.')}</figcaption>
+    <div class="mm-bars" role="group" aria-label="${label}">${buckets.map(({start,end,total})=>{
+      const description=chartDateRange(start,end)+' · '+valueText(total,currency);
+      return `<button type="button" class="mm-chart-bar" data-act="chartBucket" data-start="${start}" data-end="${end}" aria-label="${esc(description)}" aria-pressed="false">
+        <i style="height:${Math.max(2,100*(total??0)/max)}%"></i></button>`;
+    }).join('')}</div>
+    <div class="mm-plot-caption mm-hint"><span>${human(from)}</span><span>${human(to)}</span></div></figure>`;
+}
+function chartDateRange(start,end) {
+  const showYear=start.slice(0,4)!==end.slice(0,4) || start.slice(0,4)!==today.slice(0,4);
+  const opts={day:'numeric',month:'short',...(showYear?{year:'numeric'}:{})};
+  return start===end?human(start,opts):human(start,opts)+' – '+human(end,opts);
+}
+function previewBar(bar,selected=false) {
+  const chart=bar.closest('[data-time-chart]');
+  chart.querySelector('[data-chart-preview]').textContent=bar.getAttribute('aria-label');
+  if (!selected) return;
+  chart.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+  bar.setAttribute('aria-pressed','true');
+}
+function categoryMetrics(rows,currency) {
+  const grouped=new Map();
+  for (const [id,entry] of rows) {
+    if (!grouped.has(entry.category)) grouped.set(entry.category,[]);
+    grouped.get(entry.category).push([id,entry]);
+  }
+  return [...grouped].map(([id,entries])=>({id,total:summed(entries,currency),c:S.categories[id]}))
+    .sort((a,b)=>(b.total??0)-(a.total??0));
+}
+const chartHues={brand:'var(--acc)',sky:'var(--blue)',orange:'var(--orange)',violet:'var(--purple)',pink:'var(--pink)',red:'var(--red)',teal:'var(--teal)',gold:'var(--yellow)'};
+function categoryChart(metrics,total,start,end,currency) {
+  if (!metrics.length) return `<p class="mm-hint">${t('No transactions in this period.')}</p>`;
+  let position=0;
+  const showAmounts=!!total&&!hidden();
+  const segments=showAmounts?metrics.filter(m=>m.total>0).map(m=>{
+    const from=position;
+    position+=m.total/total*100;
+    return {id:m.id,from,to:position,color:chartHues[m.c?.color]||chartHues.sky};
+  }):[];
+  const gradient=segments.length?`conic-gradient(${segments.map(s=>`${s.color} ${s.from}% ${s.to}%`).join(',')})`:'var(--surface-3)';
+  return `<div class="mm-stats" data-category-chart data-start="${start}" data-end="${end}" data-chart-type="${statType}"
+    data-chart-wallet="${esc(statsWallet)}" data-chart-currency="${currency}">
+    <button type="button" class="mm-donut" data-act="chartRing" data-segments="${esc(JSON.stringify(segments))}" style="background:${gradient}" aria-label="${t('View category breakdown')}">
+      <span class="mm-donut-core"><small>${hidden()?'••••':total===null?'—':'100%'}</small></span></button>
+    <div class="mm-grow">${metrics.slice(0,5).map(m=>`<button type="button" class="mm-stat-line" data-act="chartCategory" data-id="${esc(m.id)}">
+      <i class="mm-stat-dot" style="background:${chartHues[m.c?.color]||chartHues.sky}"></i><span class="mm-grow">${esc(categoryName(m.c))}</span>
+      <strong>${hidden()?'••••':total&&m.total!==null?Math.round(m.total/total*100)+'%':'—'}</strong></button>`).join('')}</div></div>`;
+}
+const readChart = root => ({
+  start:root.dataset.start,end:root.dataset.end,type:root.dataset.chartType,
+  wallet:root.dataset.chartWallet,currency:root.dataset.chartCurrency,
+});
+let chartSelection;
+function openChartDetails(context,category='') {
+  const {start,end,type,wallet,currency,label=''}=context;
+  chartSelection={...context,category};
+  const rows=timebox(start,end,type,wallet,category,label);
+  const title=category?categoryName(S.categories[category]):label?labelText(label):t('Chart details');
+  const metrics=category?[]:categoryMetrics(rows,currency);
+  const recent=rows.slice(0,8).map(entry=>txRow(entry,{compact:true,showDate:true}));
+  showDialog(title,`<div class="mm-chart-details">
+    <section class="card">
+      <div class="mm-card-head"><div class="mm-actions">${tile(type==='income'?'incoming':'outgoing',type==='income'?'brand':'orange')}<div><span class="mm-hint">${esc(chartDateRange(start,end))}</span><h2>${esc(type==='income'?t('Income','Доходы'):t('Expenses'))}</h2></div></div></div>
+      <div class="mm-value">${valueText(summed(rows,currency),currency)}</div>
+      <p class="mm-hint">${t('Transactions')}: ${rows.length}${wallet?' · '+esc(currentWallet(wallet)):''}</p>
+    </section>
+    ${metrics.length>1?section(t('By category'))+block(metrics.map(m=>row(m.c?.icon||'tag',m.c?.color,categoryName(m.c),'','chartDrill',m.id,pill('',valueText(m.total,currency))))):''}
+    ${recent.length?section(t('Recent entries in this selection'))+block(recent)+btn(t('View transactions'),'chartHistory','','tinted'):empty(t('No transactions in this period.'))}
+    </div>`);
 }
 function homePage() {
   const start=shift(monday(today),weekOffset*7);
@@ -7303,21 +7729,44 @@ function homePage() {
   const weekly=`<section class="card"><div class="mm-between mm-week-head">${iconButton('back',t("Previous week"),'week','-1')}<span class="mm-hint">${esc(period)}</span>${iconButton('next',t("Next week"),'week','1')}</div>
     <div class="week">${days}</div><div class="mm-day-caption mm-hint">${dayRows.length ? `${dayRows.length} ${t("· Expenses")} ${valueText(daySpent,c)}` : t("No transactions on this day")}</div>
     <button type="button" class="mm-snapshot" data-act="${have?'dayList':'walletEdit'}" data-id="${day}">${tile(have?'calendar':'wallet')}<span class="mm-grow"><span class="mm-hint">${day===today?t("Today"):human(day)}</span><strong>${have?t("Daily transactions"):t("First wallet")}</strong></span>${art}<span class="mm-cta">${have?t("Open"):t("Create")}</span></button></section>`;
-  const balanceCard=`<section class="card"><div class="mm-balance-head"><div class="mm-grow"><span class="mm-hint">${owner()?t("Total balance"):t("Shared wallet")}</span><div class="mm-value">${owner()?valueText(wealth,c):esc(currentWallet(session.scope))}</div></div>${walletArt()}${iconButton(hidden()?'hidden':'eye',hidden()?t("Show amounts"):t("Hide amounts"),'hide')}</div>
+  const balanceCard=`<section class="card"><div class="mm-balance-head"><div class="mm-grow"><span class="mm-hint">${owner()?t("Total balance"):t("Shared wallet")+' · '+inviteAccessLabel(!canEdit())}</span><div class="mm-value">${owner()?valueText(wealth,c):esc(currentWallet(session.scope))}</div></div>${walletArt()}${iconButton(hidden()?'hidden':'eye',hidden()?t("Show amounts"):t("Hide amounts"),'hide')}</div>
     ${owner()&&wealth===null?`<p class="mm-hint">${t("Add exchange rates in Settings.")}</p>`:''}
     <div class="mm-split"><div><span class="mm-hint mm-cashflow-label">${mini('incoming','brand')} ${t("Monthly income")}</span><strong class="mm-income">${valueText(income,c)}</strong></div><div><span class="mm-hint mm-cashflow-label">${mini('outgoing','orange')} ${t("Monthly expenses")}</span><strong>${valueText(expense,c)}</strong></div></div></section>`;
   return pageHead(appName(),human(today,{weekday:'long',day:'numeric',month:'long'}),iconButton('settings',t("Settings"),'go','settings')) + weekly + balanceCard
     + `<section class="card"><div class="mm-card-head"><div class="mm-actions">${tile('chart','brand')}<div><span class="mm-hint">${esc(human(today,{month:'long',year:'numeric'}))}</span><h2>${t("Monthly expenses")}</h2></div></div>${iconButton('next',t("View statistics"),'go','stats')}</div>${hidden()?`<p class="mm-hint">${t("Amounts are hidden")}</p>`:spendingBars(month,monthEnd,c)}</section>`
     + (have?homeBudgets():'')
-    + section(t("Recent transactions"),btn(t("All"),'go','operations','ghost sm')) + (txs().length?block(txs().slice(0,5).map(x=>txRow(x,true))):empty(t("Add your first income or expense.")));
+    + section(t("Recent transactions"),btn(t("All"),'go','operations','ghost sm')) + (txs().length?block(txs().slice(0,5).map(x=>txRow(x,{compact:true}))):empty(t("Add your first income or expense.")));
 }
 const firstChoice = label => ({id:'',label});
+function labelUsage(includeScheduled=false) {
+  const usage=new Map();
+  const collect=(entries,kind)=>{
+    for (const entry of entries) {
+      for (const label of entry.labels || []) {
+        if (!usage.has(label)) usage.set(label,{transactions:0,schedules:0});
+        usage.get(label)[kind]++;
+      }
+    }
+  };
+  collect(Object.values(S.transactions),'transactions');
+  if (includeScheduled) collect(Object.values(S.schedules).map(rule=>rule.entry),'schedules');
+  return [...usage].sort(([a],[b])=>a.localeCompare(b,locale));
+}
 function filtered() {
-  const match=q.trim().toLocaleLowerCase(locale).replace(/^#/,'');
-  return txs().filter(([,t]) => (!walletFilter || [t.wallet,t.to].includes(walletFilter)) && (!txType||t.type===txType)
-    && (!catFilter||t.category===catFilter) && (!txFrom||t.date>=txFrom) && (!txTo||t.date<=txTo)
-    && (!match || [nameOf(t),currentWallet(t.wallet),categoryName(S.categories[t.category]),S.categories[t.category]?.name,t.note,...t.labels]
-      .filter(Boolean).join(' ').toLocaleLowerCase(locale).includes(match)));
+  const query=q.trim().toLocaleLowerCase(locale);
+  const labelOnly=query.startsWith('#');
+  const match=labelOnly?query.slice(1).trim():query;
+  return txs().filter(([,entry])=>{
+    const labels=entry.labels || [];
+    if ((walletFilter && ![entry.wallet,entry.to].includes(walletFilter)) || (txType && entry.type!==txType)
+      || (catFilter && entry.category!==catFilter) || (labelFilter && !labels.includes(labelFilter))
+      || (txFrom && entry.date<txFrom) || (txTo && entry.date>txTo)) return false;
+    if (labelOnly) return labels.some(label=>label.toLocaleLowerCase(locale).includes(match));
+    if (!match) return true;
+    const c=S.categories[entry.category];
+    return [nameOf(entry),currentWallet(entry.wallet),categoryName(c),c?.name,entry.note,...labels]
+      .filter(Boolean).join(' ').toLocaleLowerCase(locale).includes(match);
+  });
 }
 function txGroups() {
   const groups = new Map();
@@ -7326,19 +7775,24 @@ function txGroups() {
     if (!groups.has(date)) groups.set(date,[]);
     groups.get(date).push(pair);
   }
-  return groups.size ? Array.from(groups,([date,rows])=>section(human(date,{weekday:'short',day:'numeric',month:'long',year:'numeric'})) + block(rows.map(x=>txRow(x)))).join('')
+  return groups.size ? Array.from(groups,([date,rows])=>section(human(date,{weekday:'short',day:'numeric',month:'long',year:'numeric'})) + block(rows.map(x=>txRow(x,{select:selectionMode})))).join('')
     : empty(t("No transactions found."));
 }
 function operationsPage() {
+  const labels=labelUsage().map(([id])=>({id,label:labelText(id),icon:'tag',color:'violet'}));
   const filters = `<section class="card mm-form">
     <label>${t("Search")}<input class="field" id="mm-search" type="search" placeholder="${t("Name, category, or #label")}" value="${esc(q)}"></label>
     <div class="mm-filter">${choose('wallet',[firstChoice(t("All wallets")),...walletChoices(true)],walletFilter,'data-filter="wallet"',t("Wallet"))}
     ${choose('category',[firstChoice(t("All categories")),...catChoices()],catFilter,'data-filter="category"',t("Category"))}</div>
+    ${labels.length?`<div class="mm-label-filter">
+      ${choose('label',[firstChoice(t('All labels')),...labels],labelFilter,'data-filter="label"',t('Labels'))}
+      ${owner()?iconButton('settings',t('Manage labels'),'go','settings/labels'):''}</div>`:''}
     ${seg([['',t("All")],['expense',t("Expenses")],['income',t("Income", "Доходы")],...(owner()?[['transfer',t("Transfers")]]:[])],txType,'txType')}
     <div class="mm-grid2">${fLabel(t("From"),dateControl('from',txFrom,'data-filter="from"'))}${fLabel(t("To"),dateControl('to',txTo,'data-filter="to"'))}</div>
     </section>`;
-  const bulkbar= selectionMode ? `<div class="mm-between mm-selection"><span id="mm-selected" class="mm-hint">${t("Selected:")} ${selected.size}</span><div class="mm-actions">${btn(t("Actions"),'bulkForm','','tinted sm')}${btn(t("Done"),'selectMode','','ghost sm')}</div></div>` : '';
-  return pageHead(t("Transactions"), t("Income and expense history"),owner()?iconButton('checkCircle',t("Select transactions"),'selectMode'):'') + filters + bulkbar
+  const bulkbar= selectionMode ? `<div class="mm-between mm-selection"><span id="mm-selected" class="mm-hint" role="status">${t("Selected:")} ${selected.size}</span><div class="mm-actions">${btn(t("Actions"),'bulkForm','','tinted sm',!selected.size)}${btn(t("Done"),'selectMode','','ghost sm')}</div></div>` : '';
+  const selectionButton=owner()?iconButton(selectionMode?'close':'checkCircle',selectionMode?t('Cancel selection'):t('Select transactions'),'selectMode'):'';
+  return pageHead(t("Transactions"),t("Income and expense history"),selectionButton) + filters + bulkbar
     + `<div id="mm-operations">${txGroups()}</div>`;
 }
 function budgetWindow(b) {
@@ -7403,6 +7857,285 @@ function budgetPage() {
     + (rowList('budgets').length ? rowList('budgets').map(([id,b])=>budgetCard(id,b)).join('') : empty(t("No budgets yet.")))
     + (owner()?section(t("Scheduled"),btn(t("Open"),'go','settings/plans','ghost sm')):'');
 }
+const DAY_MS=86400000;
+const reportCards=[
+  ['summary','Key figures','chart','brand'],
+  ['comparison','Period comparison','calendar','violet'],
+  ['cashFlow','Cash flow','swap','teal'],
+  ['balance','Balance history','wallet','brand'],
+  ['heatmap','Spending calendar','calendar','orange'],
+  ['labels','Labels','tag','violet'],
+  ['categories','Category breakdown','tag','sky'],
+];
+const dayCount=(start,end)=>Math.max(0,Math.round((dateObj(end)-dateObj(start))/DAY_MS)+1);
+const toDate=(end)=>end<today?end:today;
+const reportPeriodOptions=()=>choices({week:t('Week'),month:t('Month'),year:t('Year'),all:t('All time')});
+function reportBuckets(from,to,limit=12) {
+  const length=dayCount(from,to);
+  const number=Math.min(limit,length);
+  return Array.from({length:number},(_,i)=>[
+    shift(from,Math.floor(i*length/number)),
+    shift(from,Math.floor((i+1)*length/number)-1),
+  ]);
+}
+function analyticsHead(title,glyph,color,subtitle='') {
+  return `<div class="mm-card-head mm-analytics-head"><div class="mm-actions">${tile(glyph,color)}
+    <div><h2>${esc(title)}</h2>${subtitle?`<span class="mm-hint">${esc(subtitle)}</span>`:''}</div></div></div>`;
+}
+function labelAnalytics(from,to,currency,rows) {
+  const grouped=new Map();
+  for (const pair of rows) {
+    for (const label of pair[1].labels) {
+      if (!grouped.has(label)) grouped.set(label,[]);
+      grouped.get(label).push(pair);
+    }
+  }
+  const masked=hidden();
+  const metrics=[...grouped].map(([label,entries])=>({label,count:entries.length,total:masked?null:summed(entries,currency)}))
+    .sort((a,b)=>(b.total??-1)-(a.total??-1)||b.count-a.count||a.label.localeCompare(b.label,locale));
+  const max=metrics.reduce((highest,item)=>Math.max(highest,item.total??0),0);
+  const renderLabel=({label,count,total})=>`<button type="button" class="mm-report-label" data-act="reportLabel" data-id="${esc(label)}">
+    ${mini('tag','violet')}<span class="mm-grow"><strong>${esc(labelText(label))}</strong>
+      <span class="mm-meta">${t('Transactions')}: ${count}</span>
+      ${max&&total>0?`<span class="mm-report-label-bar" aria-hidden="true"><i style="width:${100*total/max}%"></i></span>`:''}</span>
+    ${pill('',masked?'••••':valueText(total,currency))}${icon('next','mm-chev')}</button>`;
+  const first=metrics.slice(0,5).map(renderLabel).join('');
+  const rest=metrics.slice(5);
+  const overlap=rows.some(([,entry])=>entry.labels.length>1);
+  return `<section class="card mm-analytics mm-label-report" aria-label="${t('Labels')}">
+    ${analyticsHead(t('Labels'),'tag','violet',chartDateRange(from,to))}
+    ${seg([['expense',t('Expenses')],['income',incomeLabel()]],labelReportType,'labelReportType')}
+    ${first?`<div class="mm-report-label-list">${first}</div>`:`<p class="mm-hint">${t('No labeled transactions in this period.')}</p>`}
+    ${rest.length?`<details class="mm-report-label-more"><summary>${t('Show more labels')} (${rest.length})</summary>${rest.map(renderLabel).join('')}</details>`:''}
+    ${overlap?`<p class="mm-hint">${t('Transactions with several labels appear under each one.')}</p>`:''}</section>`;
+}
+const incomeLabel=()=>t('Income','Доходы');
+const signedMoney=(value,currency)=>value===null?'—':(value>0?'+':'')+money(value,currency);
+const smallPercent=value=>new Intl.NumberFormat(locale,{style:'percent',maximumFractionDigits:1}).format(value);
+function reportFigure(label,value) {
+  return `<div class="mm-report-figure"><span class="mm-hint">${esc(label)}</span><strong>${esc(value)}</strong></div>`;
+}
+function summaryAnalytics(from,to,currency,rows) {
+  const end=toDate(to);
+  const actual=rows.filter(([,entry])=>entry.date<=end);
+  const spending=actual.filter(([,entry])=>entry.type==='expense');
+  const expenses=summed(spending,currency);
+  const income=summed(actual.filter(([,entry])=>entry.type==='income'),currency);
+  const days=dayCount(from,end);
+  if (!days) return '';
+  const calm=days-new Set(spending.map(([,entry])=>entry.date)).size;
+  const savings=income!==null&&income>0&&expenses!==null?(income-expenses)/income:null;
+  return `<section class="card mm-analytics">${analyticsHead(t('Key figures'),'chart','brand',chartDateRange(from,end))}
+    <div class="mm-report-figures">
+      ${reportFigure(t('Transactions'),actual.length)}
+      ${reportFigure(t('No-spend days'),calm)}
+      ${reportFigure(t('Daily spending'),valueText(expenses===null?null:Math.round(expenses/days),currency))}
+      ${reportFigure(t('Savings rate'),hidden()?'••••':savings===null?'—':smallPercent(savings))}
+    </div></section>`;
+}
+function comparisonBounds(from,to) {
+  const elapsed=dayCount(from,toDate(to));
+  if (!elapsed || statRange==='all') return null;
+  let previous;
+  if (statRange==='month') previous=monthShift(from,-1);
+  else if (statRange==='year') previous=(Number(from.slice(0,4))-1)+'-01-01';
+  else if (statRange==='week') previous=shift(from,-7);
+  else previous=shift(from,-elapsed);
+  if (previous<'1900-01-01') return null;
+  const days=Math.min(elapsed,dayCount(previous,shift(from,-1)));
+  return {from,to:shift(from,days-1),previous,previousEnd:shift(previous,days-1)};
+}
+function comparisonAnalytics(from,to,currency,rows) {
+  const range=comparisonBounds(from,to);
+  if (!range) return '';
+  const masked=hidden();
+  const past=timebox(range.previous,range.previousEnd,'',statsWallet);
+  const current=rows.filter(([,entry])=>entry.date<=range.to);
+  const types=[['income',incomeLabel()],['expense',t('Expenses')]];
+  const lines=types.map(([type,label])=>{
+    const now=summed(current.filter(([,entry])=>entry.type===type),currency);
+    const before=summed(past.filter(([,entry])=>entry.type===type),currency);
+    const delta=now===null||before===null?null:now-before;
+    const good=!masked&&delta!==null&&(type==='income'?delta>=0:delta<=0);
+    const change=!masked&&delta!==null&&before>0?smallPercent(Math.abs(delta)/before):'';
+    const old=valueText(before,currency);
+    return `<div class="mm-compare-row">
+      ${mini(type==='income'?'incoming':'outgoing',type==='income'?'brand':'orange')}
+      <div class="mm-grow"><strong>${label}</strong><span class="mm-meta">${t('Previous:')} ${old}</span></div>
+      <div class="mm-compare-values"><strong>${valueText(now,currency)}</strong>
+        <span class="mm-meta ${good?'mm-income':''}">${masked?'••••':signedMoney(delta,currency)}${change?' · '+change:''}</span></div>
+    </div>`;
+  }).join('');
+  return `<section class="card mm-analytics">${analyticsHead(t('Period comparison'),'calendar','violet',
+    chartDateRange(range.from,range.to)+' / '+chartDateRange(range.previous,range.previousEnd))}
+    <div class="mm-analytics-list">${lines}</div></section>`;
+}
+function cashFlowAnalytics(from,to,currency,rows) {
+  if (hidden()) return `<section class="card mm-analytics">${analyticsHead(t('Cash flow'),'swap','teal')}<p class="mm-hint">${t('Amounts are hidden')}</p></section>`;
+  const buckets=reportBuckets(from,to,8).map(([start,end])=>{
+    const entries=rows.filter(([,entry])=>entry.date>=start&&entry.date<=end);
+    return {start,end,income:summed(entries.filter(([,entry])=>entry.type==='income'),currency),
+      expense:summed(entries.filter(([,entry])=>entry.type==='expense'),currency)};
+  });
+  const max=Math.max(1,...buckets.flatMap(b=>[b.income??0,b.expense??0]));
+  const bar=(bucket,type)=>{
+    const amount=bucket[type], label=type==='income'?incomeLabel():t('Expenses');
+    const desc=chartDateRange(bucket.start,bucket.end)+' · '+label+' '+valueText(amount,currency);
+    return `<button type="button" class="mm-chart-bar mm-flow-bar ${type}" data-act="chartBucket" data-chart-kind="${type}"
+      data-start="${bucket.start}" data-end="${bucket.end}" aria-label="${esc(desc)}" aria-pressed="false">
+      <i style="height:${Math.max(2,100*(amount??0)/max)}%"></i></button>`;
+  };
+  return `<section class="card mm-analytics">${analyticsHead(t('Cash flow'),'swap','teal')}
+    <div class="mm-flow-key"><span><i></i>${incomeLabel()}</span><span><i></i>${t('Expenses')}</span></div>
+    <figure data-time-chart data-chart-wallet="${esc(statsWallet)}" data-chart-currency="${currency}">
+      <figcaption class="mm-chart-preview mm-hint" data-chart-preview>${t('Select a bar for details.')}</figcaption>
+      <div class="mm-bars mm-flow" role="group" aria-label="${t('Cash flow')}">
+        ${buckets.map(b=>`<div class="mm-flow-pair">${bar(b,'income')}${bar(b,'expense')}</div>`).join('')}
+      </div>
+      <div class="mm-plot-caption mm-hint"><span>${human(from)}</span><span>${human(to)}</span></div>
+    </figure></section>`;
+}
+function spendingCalendar(from,to,currency,rows) {
+  const end=toDate(to);
+  if (from>end) return '';
+  const oldest=shift(end,-55);
+  const start=from>oldest?from:oldest;
+  const spending=new Map();
+  for (const [id,entry] of rows) {
+    if (entry.type!=='expense'||entry.date<start||entry.date>end) continue;
+    if (!spending.has(entry.date)) spending.set(entry.date,[]);
+    spending.get(entry.date).push([id,entry]);
+  }
+  const days=Array.from({length:dayCount(start,end)},(_,i)=>{
+    const date=shift(start,i);
+    return {date,rows:spending.get(date)||[],total:summed(spending.get(date)||[],currency)};
+  });
+  const maximum=Math.max(1,...days.map(day=>day.total??0));
+  const isHidden=hidden();
+  const cells=days.map(day=>{
+    const percent=!day.rows.length?0:(isHidden||day.total===null)?35:18+82*day.total/maximum;
+    const label=chartDateRange(day.date,day.date)+(isHidden?'':' · '+valueText(day.total,currency));
+    return `<button type="button" class="mm-heat-day${percent>=62?' high':''}" style="--heat:${percent}%"
+      data-act="chartBucket" data-start="${day.date}" data-end="${day.date}" aria-label="${esc(label)}" aria-pressed="false">
+      ${Number(day.date.slice(8))}</button>`;
+  }).join('');
+  const weekdays=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${t(d)}</span>`).join('');
+  return `<section class="card mm-analytics">${analyticsHead(t('Spending calendar'),'calendar','orange',chartDateRange(start,end))}
+    <figure data-time-chart data-chart-wallet="${esc(statsWallet)}" data-chart-type="expense" data-chart-currency="${currency}">
+      <div class="mm-heat-grid" aria-hidden="true">${weekdays}</div>
+      <div class="mm-heat-grid" role="group" aria-label="${t('Spending calendar')}">
+        ${'<span aria-hidden="true"></span>'.repeat((dateObj(start).getUTCDay()+6)%7)}${cells}
+      </div>
+      <figcaption class="mm-chart-preview mm-hint" data-chart-preview>${t('Select a day for details.')}</figcaption>
+    </figure></section>`;
+}
+function balanceSeries(dates,walletId,currency,includeWallets=false) {
+  const accountIds=Object.keys(S.wallets).filter(id=>!walletId||id===walletId);
+  const amounts=new Map(accountIds.map(id=>[id,S.wallets[id].opening]));
+  const history=txs().reverse();
+  let index=0;
+  return dates.map(date=>{
+    while (index<history.length&&history[index][1].date<=date) {
+      const row=history[index++][1];
+      if (amounts.has(row.wallet)) amounts.set(row.wallet,amounts.get(row.wallet)+(row.type==='income'?row.amount:-row.amount));
+      if (row.type==='transfer'&&amounts.has(row.to)) amounts.set(row.to,amounts.get(row.to)+row.target);
+    }
+    const converted=accountIds.map(id=>convert(amounts.get(id),S.wallets[id].currency,currency));
+    const total=converted.some(value=>value===null)?null:converted.reduce((a,b)=>a+b,0);
+    return {date,total,accounts:includeWallets?[...amounts]:undefined};
+  });
+}
+function balanceAnalytics(from,to,currency) {
+  if (!owner()||!rowList('wallets').length) return '';
+  const end=toDate(to);
+  if (from>end) return '';
+  const title=analyticsHead(t('Balance history'),'wallet','brand',chartDateRange(from,end));
+  if (hidden()) return `<section class="card mm-analytics">${title}<p class="mm-hint">${t('Amounts are hidden')}</p></section>`;
+  const dates=[...new Set([from,...reportBuckets(from,end,9).map(([,last])=>last)])];
+  const points=balanceSeries(dates,statsWallet,currency);
+  if (points.some(point=>point.total===null)) {
+    return `<section class="card mm-analytics">${title}<p class="mm-hint">${t('Exchange rate needed')}</p></section>`;
+  }
+  return `<section class="card mm-analytics">${title}
+    <figure data-balance-trend data-wallet="${esc(statsWallet)}" data-currency="${currency}" data-points="${esc(JSON.stringify(points.map(p=>p.total)))}">
+      <figcaption class="mm-chart-preview mm-hint" data-balance-preview>${esc(chartDateRange(end,end)+' · '+money(points.at(-1).total,currency))}</figcaption>
+      <div class="mm-trend-plot"><canvas width="600" height="156" aria-hidden="true"></canvas>
+        <div class="mm-trend-targets" role="group" aria-label="${t('Balance history')}">
+          ${points.map(p=>`<button type="button" data-act="balancePoint" data-date="${p.date}"
+            aria-label="${esc(chartDateRange(p.date,p.date)+' · '+money(p.total,currency))}"></button>`).join('')}
+        </div></div>
+      <div class="mm-plot-caption mm-hint"><span>${human(from)}</span><span>${human(end)}</span></div>
+    </figure></section>`;
+}
+function paintBalanceTrends() {
+  for (const trend of document.querySelectorAll('[data-balance-trend]')) {
+    const canvas=trend.querySelector('canvas'), context=canvas.getContext('2d');
+    if (!context) continue;
+    const values=JSON.parse(trend.dataset.points);
+    const width=canvas.width,height=canvas.height;
+    const low=Math.min(...values), span=Math.max(1,Math.max(...values)-low);
+    const xs=values.map((_,i)=>(i+.5)*width/values.length);
+    const ys=values.map(value=>height-18-(value-low)/span*(height-36));
+    context.clearRect(0,0,width,height);
+    const lineColor=getComputedStyle(canvas).color;
+    const curve=()=>{
+      context.moveTo(xs[0],ys[0]);
+      for(let i=1;i<xs.length;i++) context.lineTo(xs[i],ys[i]);
+    };
+    if (xs.length>1) {
+      const fill=context.createLinearGradient(0,0,0,height);
+      fill.addColorStop(0,lineColor);
+      fill.addColorStop(1,'transparent');
+      context.beginPath();
+      curve();
+      context.lineTo(xs.at(-1),height);
+      context.lineTo(xs[0],height);
+      context.closePath();
+      context.globalAlpha=.16;
+      context.fillStyle=fill;
+      context.fill();
+      context.globalAlpha=1;
+      context.beginPath();
+      curve();
+      context.lineWidth=4;
+      context.lineJoin='round';
+      context.strokeStyle=lineColor;
+      context.stroke();
+    }
+    context.fillStyle=lineColor;
+    for (let i=0;i<xs.length;i++){
+      context.beginPath();
+      context.arc(xs[i],ys[i],i===xs.length-1?6:3,0,Math.PI*2);
+      context.fill();
+    }
+  }
+}
+function previewBalance(button) {
+  button.closest('[data-balance-trend]').querySelector('[data-balance-preview]').textContent=button.getAttribute('aria-label');
+}
+function balanceDetails(button) {
+  if (!owner()) return;
+  const chart=button.closest('[data-balance-trend]');
+  const currency=chart.dataset.currency, date=button.dataset.date;
+  previewBalance(button);
+  const [snapshot]=balanceSeries([date],chart.dataset.wallet,currency,true);
+  showDialog(t('Balance on this date'),`<section class="card">
+    <span class="mm-hint">${esc(chartDateRange(date,date))}</span>
+    <div class="mm-value">${valueText(snapshot.total,currency)}</div>
+  </section>`+block(snapshot.accounts.map(([id,value])=>{
+    const w=S.wallets[id];
+    return row(walletGlyph[w.kind],w.color,w.name,w.currency,'','',pill('',money(value,w.currency)));
+  })));
+}
+function reportPreferencesForm() {
+  const enabled=S.settings.reportCards||reportCards.map(([id])=>id);
+  form(t('Customize statistics'),'reportPreferences','',
+    fLabel(t('Default period'),choose('reportPeriod',reportPeriodOptions(),S.settings.reportPeriod||'month'))
+    +`<div class="mm-panel-options">${reportCards.map(([id,label,glyph,color])=>`<label class="mm-panel-option">
+      ${tile(glyph,color)}<span class="mm-grow">${t(label)}</span><input type="checkbox" name="reportCards" value="${id}" ${enabled.includes(id)?'checked':''}>
+      <span class="mm-panel-switch" aria-hidden="true"></span></label>`).join('')}</div>`);
+}
+
 function reportBounds() {
   if (statRange==='custom') {
     const from=statsFrom||monthStart(today), to=statsTo||today;
@@ -7419,31 +8152,34 @@ function reportBounds() {
 function reportPage() {
   const [from,to]=reportBounds();
   const c=S.settings.base;
-  const income=summed(timebox(from,to,'income',statsWallet),c);
-  const expense=summed(timebox(from,to,'expense',statsWallet),c);
-  const byCategory=new Map();
-  for (const [id,t] of timebox(from,to,statType,statsWallet)) {
-    if (!byCategory.has(t.category)) byCategory.set(t.category,[]);
-    byCategory.get(t.category).push([id,t]);
+  const entries=timebox(from,to,'',statsWallet).filter(([,entry])=>entry.type==='income'||entry.type==='expense');
+  const incoming=entries.filter(([,entry])=>entry.type==='income');
+  const outgoing=entries.filter(([,entry])=>entry.type==='expense');
+  const income=summed(incoming,c), expense=summed(outgoing,c);
+  const enabled=new Set(S.settings.reportCards || reportCards.map(([id])=>id));
+  const panels=[];
+  if (enabled.has('summary')) panels.push(summaryAnalytics(from,to,c,entries));
+  if (enabled.has('comparison')) panels.push(comparisonAnalytics(from,to,c,entries));
+  if (enabled.has('cashFlow')) panels.push(cashFlowAnalytics(from,to,c,entries));
+  if (enabled.has('balance')) panels.push(balanceAnalytics(from,to,c));
+  if (enabled.has('heatmap')) panels.push(spendingCalendar(from,to,c,entries));
+  if (enabled.has('labels')) panels.push(labelAnalytics(from,to,c,labelReportType==='expense'?outgoing:incoming));
+  if (enabled.has('categories')) {
+    const metrics=categoryMetrics(statType==='expense'?outgoing:incoming,c);
+    const sum=statType==='expense'?expense:income;
+    panels.push(`<section class="card mm-analytics">${analyticsHead(t('Category breakdown'),'tag','sky')}
+      ${seg([['expense',t('Expenses')],['income',incomeLabel()]],statType,'statType')}
+      <div style="margin-top:14px">${categoryChart(metrics,sum,from,to,c)}</div>
+      ${hidden()?'':spendingBars(from,to,c,statType,statsWallet)}</section>`);
+    if (metrics.length) panels.push(section(t('By category'))+block(metrics.map(m=>row(m.c?.icon||'tag',m.c?.color,categoryName(m.c),'','categoryHistory',m.id,pill('',valueText(m.total,c))))));
   }
-  const metrics=Array.from(byCategory,([id,rows])=>({id,total:summed(rows,c),c:S.categories[id]})).sort((a,b)=>(b.total??0)-(a.total??0));
-  const sum=statType==='expense'?expense:income;
-  const hues={brand:'var(--acc)',sky:'var(--blue)',orange:'var(--orange)',violet:'var(--purple)',pink:'var(--pink)',red:'var(--red)',teal:'var(--teal)',gold:'var(--yellow)'};
-  let pos=0;
-  const segments=metrics.map(m=>{
-    const start=pos;
-    pos += sum && m.total ? m.total/sum*100 : 0;
-    return `${hues[m.c?.color] || hues.sky} ${start}% ${pos}%`;
-  });
-  const donut=sum&&!hidden()?`conic-gradient(${segments.join(',')})`:'var(--surface-3)';
-  const breakdown=metrics.length ? `<div class="mm-stats"><div class="mm-donut" style="background:${donut}"><div><small>${hidden()?'••••':sum===null?'—':'100%'}</small></div></div><div class="mm-grow">${metrics.slice(0,5).map(m=>`<div class="mm-stat-line"><i class="mm-stat-dot" style="background:${hues[m.c?.color]||hues.sky}"></i><span class="mm-grow">${esc(categoryName(m.c))}</span><strong>${hidden()?'••••':sum&&m.total!==null?Math.round(m.total/sum*100)+'%':'—'}</strong></div>`).join('')}</div></div>` : `<p class="mm-hint">${t("No transactions in this period.")}</p>`;
-  return pageHead(t("Statistics"),t("Income, expenses, and categories"))+ `<div class="mm-filter" style="margin-bottom:10px">${choose('statsWallet',[firstChoice(t("All wallets")),...walletChoices(true)],statsWallet,'data-filter="statsWallet"',t("Statistics wallet"))}
-      ${choose('statsRange',choices({week:t("Week"),month:t("Month"),year:t("Year"),all:t("All time"),custom:t("Custom range")}),statRange,'data-filter="statsRange"',t("Statistics period"))}</div>`
+  const customize=owner()?iconButton('settings',t('Customize statistics'),'reportPreferences'):'';
+  return pageHead(t("Statistics"),t("Income, expenses, and categories"),customize)+ `<div class="mm-filter" style="margin-bottom:10px">${choose('statsWallet',[firstChoice(t("All wallets")),...walletChoices(true)],statsWallet,'data-filter="statsWallet"',t("Statistics wallet"))}
+      ${choose('statsRange',[...reportPeriodOptions(),{id:'custom',label:t('Custom range')}],statRange,'data-filter="statsRange"',t("Statistics period"))}</div>`
     + (statRange==='custom'?`<div class="mm-date-controls">${fLabel(t("From"),dateControl('statsFrom',statsFrom||monthStart(today),'data-filter="statsFrom"'))}
       ${fLabel(t("To"),dateControl('statsTo',statsTo||today,'data-filter="statsTo"'))}</div>`:'')
-    + `<section class="card" style="margin-top:12px"><span class="mm-hint">${human(from)} – ${human(to)}</span><div class="mm-value">${valueText(income===null||expense===null?null:income-expense,c)}</div><div class="mm-split"><div><span class="mm-hint">${t("Income", "Доходы")}</span><strong class="mm-income">${valueText(income,c)}</strong></div><div><span class="mm-hint">${t("Expenses")}</span><strong>${valueText(expense,c)}</strong></div></div></section>
-    <section class="card">${seg([['expense',t("Expenses")],['income',t("Income", "Доходы")]],statType,'statType')}<div style="margin-top:14px">${breakdown}</div>${hidden()?'':spendingBars(from,to,c,statType,statsWallet)}</section>`
-    + (metrics.length ? section(t("By category")) + block(metrics.map(m=>row(m.c?.icon||'tag',m.c?.color,categoryName(m.c),'', 'categoryHistory',m.id,pill('',valueText(m.total,c))))) : '');
+    + `<section class="card" style="margin-top:12px"><span class="mm-hint">${chartDateRange(from,to)}</span><div class="mm-value">${valueText(income===null||expense===null?null:income-expense,c)}</div><div class="mm-split"><div><span class="mm-hint">${incomeLabel()}</span><strong class="mm-income">${valueText(income,c)}</strong></div><div><span class="mm-hint">${t("Expenses")}</span><strong>${valueText(expense,c)}</strong></div></div></section>`
+    + panels.join('');
 }
 function walletPage() {
   const active=wallets();
@@ -7463,7 +8199,8 @@ function walletDetails(id) {
     iconButton('back',t("Back to wallets"),'go','wallets')+iconButton('pencil',t("Edit wallet"),'walletEdit',id))
     + `<section class="card"><div class="mm-balance-head"><div class="mm-grow"><span class="mm-hint">${t("Balance")}${w.archived?t(" · Archived"):''}</span><div class="mm-value">${money(balance(id),w.currency)}</div></div>${walletArt(walletGlyph[w.kind],w.color)}</div><div class="mm-actions" style="margin-top:14px">${btn(t("Transactions"),'walletHistory',id)}${!w.archived?btn(t("Add"),'walletTx',id):''}</div></section>`
     + section(t("Sharing"),w.archived?'':btn(t("Invite"),'inviteForm',id,'ghost sm'))
-    + (invites.length ? block(invites.map(([key,i])=>row('link','teal',i.name,t("Link access"),'revokeForm',key))) : empty(t("Only the owner has access.")));
+    + (invites.length ? block(invites.map(([key,i])=>row(i.readOnly?'eye':'link',i.readOnly?'sky':'teal',
+      i.name,inviteAccessLabel(i.readOnly),'inviteAccessForm',key))) : empty(t("Only the owner has access.")));
 }
 function plansPage() {
   const plans=rowList('schedules').sort(([,a],[,b])=>a.next.localeCompare(b.next));
@@ -7472,20 +8209,90 @@ function plansPage() {
       (r.paused?t("Paused"):r.next?human(r.next,{day:'numeric',month:'short',year:'numeric'}):t("Completed"))+' · '+periods[r.period], 'scheduleEdit',id,
       pill('',money(r.entry.amount,S.wallets[r.entry.wallet].currency))))) : empty(t("No scheduled payments yet.")));
 }
+function settingsRows(query='') {
+  const signOut=['shield','red',t('Sign out'),'','logout'];
+  if (!owner()) return block([row(...signOut)]);
+  const groups=[
+    [t('Display'),[
+      ['sun','gold',t('Appearance and currency'),t('Theme, accent, and exchange rates'),'settingsEdit'],
+      ['chart','brand',t('Customize statistics'),t('Cards and default period'),'reportPreferences'],
+    ]],
+    [t('Finance management'),[
+      ['tag','violet',t('Categories'),t('Names, colours, and icons'),'go','settings/categories'],
+      ['tag','sky',t('Labels'),t('Find, rename, or remove labels'),'go','settings/labels'],
+      ['clock','sky',t('Scheduled transactions'),t('Payments and recurring entries'),'go','settings/plans'],
+    ]],
+    [t('Data and access'),[
+      ['download','teal',t('Data'),t('Import, export, and backup'),'go','settings/data'],
+      ['shield','sky',t('Change password'),'','passwordForm'],
+      ['download','brand',t('Install app'),t('Add Money Manager to your home screen'),'installApp'],
+      signOut,
+    ]],
+  ];
+  const term=query.trim().toLocaleLowerCase(locale);
+  return groups.map(([title,items])=>{
+    const found=items.filter(([, ,name,desc])=>[title,name,desc].some(text=>text.toLocaleLowerCase(locale).includes(term)));
+    return found.length?section(title)+block(found.map(item=>row(...item))):'';
+  }).join('') || empty(t('No matching settings.'));
+}
 function settingsPage() {
-  const parts=[];
-  if (owner()) parts.push(
-    row('sun','gold',t("Appearance and currency"),t("Theme, accent, and exchange rates"),'settingsEdit'),
-    row('shield','sky',t("Change password"),'','passwordForm'),
-    row('tag','violet',t("Categories"),t("Names, colours, and icons"),'go','settings/categories'),
-    row('clock','sky',t("Scheduled transactions"),t("Payments and recurring entries"),'go','settings/plans'),
-    row('download','teal',t("Data"),t("Import, export, and backup"),'go','settings/data'));
-  parts.push(row('shield','red',t("Sign out"),'','logout'));
-  return pageHead(t("Settings"),owner()?appName():t("Guest access"),iconButton('back',t("Back to Home"),'go','')) + block(parts) + languageLinks() + sourceLink();
+  const search=owner()?`<label class="mm-settings-search">${icon('search')}<input class="field" id="mm-settings-search" type="search" aria-label="${t('Search settings')}" placeholder="${t('Search settings')}"></label>`:'';
+  return pageHead(t('Settings'),owner()?appName():t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
+    +search+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+sourceLink();
 }
 function categoriesPage() {
-  return pageHead(t("Categories"),t("Income and expenses"),iconButton('back',t("Back to Settings"),'go','settings')+iconButton('plus',t("New category"),'categoryEdit'))
+  return pageHead(t("Categories"),t("Income and expenses"),iconButton('back',t("Back to Settings"),'go','settings')
+    +iconButton('list',t('Sort categories'),'categorySort')+iconButton('plus',t("New category"),'categoryEdit'))
     + block(rowList('categories').map(([id,c])=>row(c.icon,c.color,categoryName(c),typeNames[c.type],'categoryEdit',id)));
+}
+function labelsPage() {
+  const labels=labelUsage(true);
+  return pageHead(t('Labels'),'',iconButton('back',t('Back to Settings'),'go','settings'))
+    + (labels.length?block(labels.map(([label,counts])=>row('tag','violet',labelText(label),
+      t('Transactions')+': '+counts.transactions+' · '+t('Scheduled')+': '+counts.schedules,'labelEdit',label))):empty(t('No labels yet.')));
+}
+function labelForm(label) {
+  form(t('Rename label'),'renameLabel','',`<input type="hidden" name="label" value="${esc(label)}">`
+    + fLabel(t('Label'),textField('name',label,'maxlength="300" required'))
+    + `<div class="mm-actions">${btn(t('View transactions'),'labelHistory',label)}${btn(t('Remove label'),'removeLabelForm',label,'danger')}</div>`);
+}
+function removeLabelForm(label) {
+  form(t('Remove label?'),'deleteLabel','',`<input type="hidden" name="label" value="${esc(label)}">
+    <p class="mm-hint">${esc(t('Remove {label} from all transactions and schedules?').replace('{label}',()=>labelText(label)))}</p>`,t('Remove label'));
+}
+let categoryOrder=[];
+let categoryDrag;
+function categorySortForm() {
+  categoryOrder=rowList('categories').map(([id])=>id);
+  form(t('Sort categories'),'categoryOrder','',
+    `<div class="mm-between"><p class="mm-hint">${t('Drag the handles to change the order.')}</p>${btn(t('Sort A–Z'),'categoryAZ')}</div><div class="mm-block mm-sort-list"></div>`);
+  renderCategoryOrder();
+}
+function renderCategoryOrder(focus='',control='') {
+  const list=dialog.querySelector('.mm-sort-list');
+  if (!list) return;
+  list.innerHTML=categoryOrder.map((id,index)=>{
+    const category=S.categories[id];
+    const label=categoryName(category);
+    return `<div class="mm-sort-row" data-sort-id="${esc(id)}">${tile(category.icon,category.color)}
+      <span class="mm-grow"><span>${esc(label)}</span><span class="mm-meta">${esc(typeNames[category.type])}</span></span>
+      <div class="mm-sort-controls">
+        <button type="button" class="iconbtn" data-act="categoryUp" data-id="${esc(id)}" aria-label="${esc(t('Move up')+': '+label)}" ${index===0?'disabled':''}>${icon('chevronUp')}</button>
+        <button type="button" class="iconbtn" data-act="categoryDown" data-id="${esc(id)}" aria-label="${esc(t('Move down')+': '+label)}" ${index===categoryOrder.length-1?'disabled':''}>${icon('chevronDown')}</button>
+        <button type="button" class="iconbtn mm-sort-handle" data-sort-handle aria-label="${esc(t('Drag to reorder')+': '+label)}">${icon('grip')}</button>
+      </div></div>`;
+  }).join('');
+  if (focus) {
+    const row=[...list.children].find(r=>r.dataset.sortId===focus);
+    (row?.querySelector(`[data-act="${control}"]:enabled`)||row?.querySelector('[data-sort-handle]'))?.focus({preventScroll:true});
+  }
+}
+function moveCategory(id,to,control='') {
+  const from=categoryOrder.indexOf(id);
+  if (from<0||to<0||to>=categoryOrder.length||from===to) return;
+  categoryOrder.splice(from,1);
+  categoryOrder.splice(to,0,id);
+  renderCategoryOrder(id,control);
 }
 function dataPage() {
   return pageHead(t("Data"),t("Import and backups"),iconButton('back',t("Back to Settings"),'go','settings')) + block([
@@ -7504,29 +8311,39 @@ function renderLogin(error='') {
   app.innerHTML=`<article class="page mm-page mm-login">${pageHead('Money Manager',setup?t("Set up Money Manager"):t("Personal finances"))}
    <section class="card"><form class="mm-form" id="login"><label>${setup?t("Create a password"):t("Password")}<input class="field" name="password" type="password" autocomplete="${setup?'new-password':'current-password'}" minlength="${setup?10:1}" maxlength="72" required></label>
    <p class="mm-error" role="alert">${esc(error)}</p><button class="btn primary" type="submit">${setup?t("Save and sign in"):t("Sign in")}</button>
-   </form></section>${languageLinks()}${sourceLink()}</article>`;
+   </form></section>${languageLinks()}<div class="mm-login-install">${btn(t('Install app'),'installApp','','tinted sm')}</div>${sourceLink()}</article>`;
+  syncInstallButtons();
 }
 function route() {
   const hash=location.hash.slice(1);
   return hash.startsWith('invite=')?'':hash;
 }
 function render(navigation='PUSH') {
-  if (!S.settings) return renderLogin();
+  if (!S.settings) {
+    exitSelection();
+    return renderLogin();
+  }
   const wanted=route();
   const root=wanted.split('/')[0];
   const view = owner() && wanted.startsWith('wallets/') ? () => walletDetails(wanted.split('/')[1])
     : Object.assign(Object.create(null), {'':homePage, operations:operationsPage,budgets:budgetPage,stats:reportPage,wallets:walletPage,
-      settings:settingsPage, ...(owner()?{'settings/categories':categoriesPage,'settings/plans':plansPage,'settings/data':dataPage}:{})})[wanted] || homePage;
+      settings:settingsPage, ...(owner()?{'settings/categories':categoriesPage,'settings/labels':labelsPage,'settings/plans':plansPage,'settings/data':dataPage}:{})})[wanted] || homePage;
   const motion=currentRoute===wanted?'':pageMotion('/'+currentRoute,'/'+wanted,navigation);
-  if (currentRoute!==wanted) window.scrollTo(0,0);
+  if (currentRoute!==wanted) {
+    exitSelection();
+    window.scrollTo(0,0);
+  }
   currentRoute=wanted;
   app.innerHTML=`<article class="page mm-page ${motion?'v'+motion:''}">${view()}</article>`;
   labelPickers(app);
+  paintBalanceTrends();
+  syncInstallButtons();
   nav.hidden=false;
   document.body.classList.remove('no-tabbar');
   const navItem=(id,glyph,label)=>`<button type="button" class="${id===root?'on':''}" ${id===root?'aria-current="page"':''} data-act="go" data-id="${id}"><span class="tab-ic">${icon(glyph)}</span><span>${label}</span></button>`;
   nav.innerHTML=navItem('','home',t("Home"))+navItem('budgets','target',t("Budgets"))
-    + `<button type="button" class="start" data-act="tx"><span class="cir">${icon('plus')}</span><span>${t("Add")}</span></button>`
+    + (canEdit()?`<button type="button" class="start" data-act="tx"><span class="cir">${icon('plus')}</span><span>${t("Add")}</span></button>`
+      :navItem('operations','list',t('Transactions')))
     + navItem('stats','chart',t("Statistics"))+navItem('wallets','wallet',t("Wallets"));
 }
 function go(value) {
@@ -7539,6 +8356,8 @@ function refreshTx() {
   if (list) list.innerHTML=txGroups();
   const count=document.querySelector('#mm-selected');
   if (count) count.textContent=t("Selected: ")+selected.size;
+  const actions=document.querySelector('#app [data-act=bulkForm]');
+  if (actions) actions.disabled=!selected.size;
 }
 function showToast(message) {
   const toast=document.querySelector('#mm-toast');
@@ -7601,7 +8420,21 @@ function form(title, action, id, fields, label=t("Save"), foot='') {
   showDialog(title,`<form class="mm-form kb-lift" data-action="${action}" data-id="${esc(id)}">
     <p class="mm-error" role="alert"></p>${fields}<button class="btn primary" type="submit">${esc(label)}</button>${foot}</form>`);
 }
+function viewTransaction(id) {
+  const entry=S.transactions[id];
+  if (!entry) return;
+  const wallet=S.wallets[entry.wallet], category=S.categories[entry.category];
+  const receipt=entry.hasReceipt?`<img class="mm-receipt" src="?api=receipt&amp;id=${encodeURIComponent(id)}" alt="${t('Attached receipt photo')}">`:'';
+  showDialog(t('Transaction details'),`<section class="card mm-form">
+    <div class="mm-actions">${tile(category?.icon||'tag',category?.color||'sky')}<div class="mm-grow">
+    <strong>${esc(nameOf(entry))}</strong><span class="mm-meta">${esc(categoryName(category)+' · '+wallet.name)}</span></div></div>
+    <div class="mm-value">${esc(money(entry.amount,wallet.currency))}</div>
+    <span class="mm-hint">${esc(typeNames[entry.type]+' · '+human(entry.date,{day:'numeric',month:'long',year:'numeric'}))}</span>
+    ${entry.note?`<p class="mm-read-note">${esc(entry.note)}</p>`:''}
+    ${labelChips(entry.labels)}${receipt}</section>`);
+}
 function transactionForm(id='', preWallet='', planned=false) {
+  if (!canEdit()) return viewTransaction(id);
   const rule=planned?S.schedules[id]:null;
   const row=planned?rule?.entry:S.transactions[id];
   const available=wallets().length || (row && S.wallets[row.wallet]);
@@ -7624,7 +8457,7 @@ function transactionForm(id='', preWallet='', planned=false) {
     + `<div data-box="category">${fLabel(t("Category"),choose('category',catChoices(type),row?.category || 'other'))}</div>`
     + `<div data-box="transfer" class="mm-grid2 mm-entry-pair">${fLabel(t("To wallet"),choose('to',eligible,row?.to || ''))}${fLabel(t("Amount received"),amountField('target',target))}</div>`
     + fLabel(t("Name"),textField('name',row?.name,`maxlength="100" placeholder="${t("For example, groceries")}"`))
-    + fLabel(t("Labels"),textField('labels',row?.labels.join(', '),`maxlength="160" placeholder="${t("family, holiday")}"`))
+    + fLabel(t("Labels"),textField('labels',row?.labels.join(', ') ?? (!planned&&route()==='operations'?labelFilter:''),`maxlength="300" placeholder="${t("family, holiday")}"`))
     + fLabel(t("Note"),`<textarea class="field area" name="note" maxlength="720" rows="2">${esc(row?.note)}</textarea>`)
     + (planned ? fLabel(t("Repeat"),choose('period',choices(Object.fromEntries(obj(periods).filter(([p])=>p!=='custom'))),rule?.period||'monthly'))
       + (id?check('paused',t("Paused"),rule?.paused):'')
@@ -7728,15 +8561,27 @@ function bulkForm() {
     + `<div data-bulk="category">${fLabel(t("Category"),choose('category',catChoices(),'other'))}</div><div data-bulk="label" hidden>${fLabel(t("Label"),textField('label'))}</div><p class="mm-hint" hidden data-bulk="delete">${t("All selected transactions will be deleted.")}</p><p class="mm-hint" hidden data-bulk="combine">${t("Choose an expense and an income entry in different wallets on the same day.")}</p>`,
     t("Apply"));
 }
+const inviteAccessLabel = readOnly => readOnly?t('View only'):t('Can edit');
+const inviteAccessHint = readOnly => readOnly
+  ? t('Anyone with the link can view this wallet’s income and expenses.')
+  : t('Anyone with the link can add, edit, and delete this wallet’s income and expenses.');
+const inviteAccessFields = readOnly => check('readOnly',t('View only'),readOnly)
+    + `<p class="mm-hint" data-invite-help>${inviteAccessHint(readOnly)}</p>`;
 function inviteForm(id) {
   form(t("Invite to wallet"),'invite','',`<input type="hidden" name="wallet" value="${esc(id)}">`
     + fLabel(t("Guest name or access label"),textField('name','','maxlength="64" required'))
-    + `<p class="mm-hint">${t("Anyone with the link can view and edit this wallet’s income and expenses.")}</p>`,t("Create link"));
+    + inviteAccessFields(true),t("Create link"));
 }
-function showInvitation(token) {
+function inviteAccessForm(id) {
+  const invite=S.invites[id];
+  if (!invite) return;
+  form(invite.name,'inviteAccess',id,inviteAccessFields(invite.readOnly),t('Save'),
+    btn(t('Revoke'),'revokeForm',id,'danger'));
+}
+function showInvitation(token,readOnly) {
   const link=new URL(location.href);
   link.hash='invite='+token;
-  showDialog(t("Wallet link"),`<div class="mm-form">${fLabel(t("Access link"),textField('inviteUrl',link.href,'readonly'))}${btn(t("Copy"),'copyInvite','','primary')}</div>`);
+  showDialog(t("Wallet link"),`<div class="mm-form"><p class="mm-hint">${inviteAccessLabel(readOnly)}</p>${fLabel(t("Access link"),textField('inviteUrl',link.href,'readonly'))}${btn(t("Copy"),'copyInvite','','primary')}</div>`);
 }
 function importForm() {
   if (!wallets().length) { walletForm('','import'); return; }
@@ -7940,12 +8785,22 @@ async function scanReceipt(el) {
   }
   status.textContent=total||rawDate?t("Check the detected amount and date."):t("The photo will be attached. Enter the amount and date yourself.");
 }
-function resetFilters() {
-  walletFilter=txType=q=catFilter=txFrom=txTo='';
+function exitSelection() {
   selected.clear();
   selectionMode=false;
 }
+function resetFilters() {
+  walletFilter=txType=q=catFilter=labelFilter=txFrom=txTo='';
+  exitSelection();
+}
+function showChartHistory(context) {
+  resetFilters();
+  ({start:txFrom,end:txTo,wallet:walletFilter,type:txType,category:catFilter,label:labelFilter=''}=context);
+  dialog.close();
+  go('operations');
+}
 const handlers={
+  installApp,
   storageInfo:async()=>{
     const {path}=await call('storage');
     showDialog(t('Storage location'),`<div class="mm-form"><code class="mm-storage-path">${esc(path)}</code></div>`);
@@ -7962,8 +8817,27 @@ const handlers={
   walletHistory:id=>{resetFilters();walletFilter=id;go('operations');},
   budgetEdit:id=>budgetForm(id),
   categoryEdit:id=>categoryForm(id),
+  labelEdit:labelForm,
+  removeLabelForm,
+  labelHistory:(id,button)=>{
+    if (button.closest('.mm-chart-details')) return showChartHistory({...chartSelection,label:id});
+    if (route()!=='operations') resetFilters();
+    q='';
+    labelFilter=id;
+    if (dialog.open) dialog.close();
+    go('operations');
+  },
+  categorySort:categorySortForm,
+  categoryAZ:()=>{
+    const collator=new Intl.Collator(locale,{sensitivity:'base'});
+    categoryOrder.sort((a,b)=>collator.compare(categoryName(S.categories[a]),categoryName(S.categories[b])));
+    renderCategoryOrder();
+  },
+  categoryUp:id=>moveCategory(id,categoryOrder.indexOf(id)-1,'categoryUp'),
+  categoryDown:id=>moveCategory(id,categoryOrder.indexOf(id)+1,'categoryDown'),
   scheduleEdit:id=>transactionForm(id,'',true),
   settingsEdit:settingsForm,
+  reportPreferences:reportPreferencesForm,
   passwordForm:()=>form(t("Change password"),'password','',
     fLabel(t("Current password"),textField('current','','type="password" maxlength="72" autocomplete="current-password" required'))
     + fLabel(t("New password"),textField('password','','type="password" minlength="10" maxlength="72" autocomplete="new-password" required'))),
@@ -7971,11 +8845,43 @@ const handlers={
   close:()=>dialog.close(),
   txType:id=>{txType=id;render();},
   statType:id=>{statType=id;render();},
+  labelReportType:id=>{
+    labelReportType=id;
+    render();
+    app.querySelector('[data-act=labelReportType][aria-pressed=true]')?.focus({preventScroll:true});
+  },
+  reportLabel:id=>{
+    const [start,end]=reportBounds();
+    openChartDetails({start,end,type:labelReportType,wallet:statsWallet,currency:S.settings.base,label:id});
+  },
+  chartBucket:(_,button)=>{
+    previewBar(button,true);
+    const chart=readChart(button.closest('[data-time-chart]'));
+    openChartDetails({...chart,type:button.dataset.chartKind || chart.type,start:button.dataset.start,end:button.dataset.end});
+  },
+  balancePoint:(_,button)=>balanceDetails(button),
+  chartCategory:(id,button)=>openChartDetails(readChart(button.closest('[data-category-chart]')),id),
+  chartRing:(_,button,event)=>{
+    const context=readChart(button.closest('[data-category-chart]'));
+    const segments=JSON.parse(button.dataset.segments);
+    const bounds=button.getBoundingClientRect();
+    const x=event.clientX-bounds.left-bounds.width/2;
+    const y=event.clientY-bounds.top-bounds.height/2;
+    if (event.detail>0&&segments.length&&Math.hypot(x,y)>bounds.width*.34) {
+      const position=(Math.atan2(x,-y)*100/(2*Math.PI)+100)%100;
+      const match=segments.find(segment=>position>=segment.from&&position<segment.to);
+      if (match) {openChartDetails(context,match.id);return;}
+    }
+    openChartDetails(context);
+  },
+  chartDrill:id=>openChartDetails(chartSelection,id),
+  chartHistory:()=>showChartHistory(chartSelection),
   categoryHistory:id=>{resetFilters();catFilter=id;walletFilter=statsWallet;[txFrom,txTo]=reportBounds();txType=statType;go('operations');},
-  selectMode:()=>{selectionMode=!selectionMode;selected.clear();render();},
+  selectMode:()=>{if(selectionMode)exitSelection();else selectionMode=true;render();},
   selectTx:id=>{if(selected.has(id))selected.delete(id);else selected.add(id);refreshTx();},
   bulkForm,
   inviteForm,
+  inviteAccessForm,
   copyInvite:async()=>{
     const input=dialog.querySelector('[name=inviteUrl]');
     input.focus(); input.select();
@@ -8003,7 +8909,7 @@ document.addEventListener('click',async event=>{
   }
   const button=event.target.closest('button[data-act]');
   if (!button) return;
-  try { await handlers[button.dataset.act]?.(button.dataset.id || ''); }
+  try { await handlers[button.dataset.act]?.(button.dataset.id || '',button,event); }
   catch (error) { showToast(error.message); }
 });
 pickerDialog.addEventListener('click',event=>{
@@ -8046,6 +8952,18 @@ pickerDialog.addEventListener('close',()=>{
   if (trigger?.isConnected) trigger.focus({preventScroll:true});
 });
 dialog.addEventListener('pointerdown',event=>{
+  const handle=event.target.closest('[data-sort-handle]');
+  if (handle && event.button===0) {
+    const item=handle.closest('.mm-sort-row');
+    const rows=[...item.parentElement.children];
+    const rects=rows.map(row=>row.getBoundingClientRect());
+    const from=rows.indexOf(item);
+    event.preventDefault();
+    handle.setPointerCapture(event.pointerId);
+    categoryDrag={handle,rows,rects,from,to:from,id:event.pointerId,y:event.clientY,scroll:dialog.scrollTop};
+    item.classList.add('mm-sort-dragging');
+    return;
+  }
   if (requestBusy || !event.target.closest('.mm-sheet-handle') || event.button!==0) return;
   event.preventDefault();
   dialog.setPointerCapture(event.pointerId);
@@ -8053,6 +8971,23 @@ dialog.addEventListener('pointerdown',event=>{
   dialog.style.transition='none';
 });
 dialog.addEventListener('pointermove',event=>{
+  const drag=categoryDrag;
+  if (drag && drag.id===event.pointerId) {
+    const bounds=dialog.getBoundingClientRect();
+    if (event.clientY<bounds.top+46) dialog.scrollTop-=10;
+    if (event.clientY>bounds.bottom-46) dialog.scrollTop+=10;
+    const dy=event.clientY-drag.y+dialog.scrollTop-drag.scroll;
+    const held=drag.rects[drag.from];
+    const midpoint=held.top+held.height/2+dy;
+    drag.to=drag.rects.reduce((n,r,i)=>n+(i!==drag.from&&r.top+r.height/2<midpoint?1:0),0);
+    drag.rows.forEach((row,i)=>{
+      const offset=i===drag.from?dy
+        : drag.from<i&&i<=drag.to?-held.height
+        : drag.to<=i&&i<drag.from?held.height:0;
+      row.style.transform='translateY('+offset+'px)';
+    });
+    return;
+  }
   if (!gesture || event.pointerId!==gesture.id) return;
   const now=performance.now();
   if (now>gesture.time) gesture.vy=(event.clientY-gesture.last)/(now-gesture.time);
@@ -8062,6 +8997,13 @@ dialog.addEventListener('pointermove',event=>{
   dialog.style.transform='translateY('+gesture.delta+'px)';
 });
 function finishGesture(event) {
+  const drag=categoryDrag;
+  if (drag && drag.id===event.pointerId) {
+    categoryDrag=undefined;
+    drag.rows.forEach(row=>{row.style.transform='';row.classList.remove('mm-sort-dragging');});
+    if (event.type==='pointerup') moveCategory(categoryOrder[drag.from],drag.to);
+    return;
+  }
   if (!gesture || event.pointerId!==gesture.id) return;
   const vy=performance.now()-gesture.time>80?0:gesture.vy;
   const close=event.type==='pointerup'&&dismissesOnRelease({delta:gesture.delta,vy,height:dialog.offsetHeight});
@@ -8074,12 +9016,34 @@ dialog.addEventListener('pointerup',finishGesture);
 dialog.addEventListener('pointercancel',finishGesture);
 dialog.addEventListener('close',()=>{
   gesture=null;
+  categoryDrag=undefined;
   dialog.style.removeProperty('transform');
   dialog.style.removeProperty('transition');
   if (submitter?.isConnected) submitter.focus({preventScroll:true});
 });
+dialog.addEventListener('keydown',event=>{
+  const handle=event.target.closest('[data-sort-handle]');
+  if (!handle || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const id=handle.closest('.mm-sort-row').dataset.sortId;
+  moveCategory(id,categoryOrder.indexOf(id)+(event.key==='ArrowUp'?-1:1));
+});
+function previewReportControl(element) {
+  const bar=element.closest('.mm-chart-bar,.mm-heat-day');
+  if (bar) previewBar(bar);
+  const point=element.closest('[data-act=balancePoint]');
+  if (point) previewBalance(point);
+}
+app.addEventListener('pointerover',event=>{
+  if (event.pointerType==='mouse') previewReportControl(event.target);
+});
+app.addEventListener('focusin',event=>previewReportControl(event.target));
 document.addEventListener('input',event=>{
   if (event.target.id==='mm-search') {q=event.target.value;refreshTx();}
+  if (event.target.id==='mm-settings-search') {
+    document.querySelector('#mm-settings-results').innerHTML=settingsRows(event.target.value);
+    syncInstallButtons();
+  }
   if (event.target.matches('.mm-date input')) syncDate(event.target);
 });
 document.addEventListener('change',async event=>{
@@ -8088,6 +9052,7 @@ document.addEventListener('change',async event=>{
   const filter=field.dataset.filter;
   if (filter==='wallet') walletFilter=field.value;
   if (filter==='category') catFilter=field.value;
+  if (filter==='label') labelFilter=field.value;
   if (filter==='from') txFrom=field.value;
   if (filter==='to') txTo=field.value;
   if (filter?.startsWith('stats')) {
@@ -8099,6 +9064,7 @@ document.addEventListener('change',async event=>{
   } else if (filter) refreshTx();
   if (!dialog.contains(field) || !field.form) return;
   const el=field.form;
+  if (field.name==='readOnly') el.querySelector('[data-invite-help]').textContent=inviteAccessHint(field.checked);
   if (['transaction','schedule'].includes(el.dataset.action) && ['type','wallet','to','category'].includes(field.name)) updateEntry(el);
   if (el.dataset.action==='budget' && ['wallets','categories','period'].includes(field.name)) updateBudget(el);
   if (field.name==='mode') for (const box of el.querySelectorAll('[data-bulk]')) box.hidden=box.dataset.bulk!==field.value;
@@ -8145,6 +9111,9 @@ document.addEventListener('submit',async event=>{
       payload.wallets=fields.getAll('wallets');
       payload.categories=fields.getAll('categories');
     }
+    if (action==='categoryOrder') payload.order=[...categoryOrder];
+    if (action==='invite'||action==='inviteAccess') payload.readOnly=el.elements.readOnly.checked;
+    if (action==='reportPreferences') payload.reportCards=new FormData(el).getAll('reportCards');
     if (action==='bulk') {
       payload.ids=Array.from(selected);
       if (payload.mode==='combine') payload.action='combineTransfers';
@@ -8163,6 +9132,8 @@ document.addEventListener('submit',async event=>{
     delete payload.file;
     const result=await saveChange(payload);
     accept(result);
+    if ((action==='renameLabel'||action==='deleteLabel') && labelFilter===payload.label) labelFilter=payload.name?.trim() || '';
+    if (action==='reportPreferences') statRange=S.settings.reportPeriod;
     if (action==='bulk'||action==='restore'||action==='logout') resetFilters();
     if (dialog.open) dialog.close();
     if (action==='logout') history.replaceState({},'',location.pathname);
@@ -8175,7 +9146,7 @@ document.addEventListener('submit',async event=>{
     } else {
       render();
     }
-    if (result.token) showInvitation(result.token);
+    if (result.token) showInvitation(result.token,result.readOnly);
     else if (action==='import') showToast(t("Imported: ")+result.imported+(skipped?t(" · transfers skipped: ")+skipped:''));
     else if (!login && action!=='logout') showToast(t("Saved."));
   } catch (error) {
