@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.0 · 2026-12-03
+
+- Added a Latvian interface, including built-in category names and server messages.
+- Added pull-to-refresh on touchscreens. Open forms and in-progress saves are protected from refresh.
+
 ## v1.1.1 · 2026-12-03
 
 - Updated the browser favicon and phone home-screen icon to the green three-bar Money Manager mark.

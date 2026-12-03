@@ -681,6 +681,7 @@ const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
 const APP_ICON_VERSION = 2;
+const APP_LANGUAGES = ['en','ru','lv'];
 const REPORT_CARDS = ['summary','comparison','cashFlow','balance','heatmap','labels','categories'];
 const REPORT_CARDS_VERSION = 2;
 
@@ -695,6 +696,10 @@ const BUILTIN_CATEGORIES = [
     'pay'=>['Зарплата','Salary','income','brand','wallet'],
     'other'=>['Прочее','Other','both','sky','tag'],
 ];
+const LATVIAN_CATEGORIES = [
+    'food'=>'Pārtika', 'dining'=>'Ēšana ārpus mājām', 'transport'=>'Transports', 'home'=>'Mājokļa izdevumi',
+    'shopping'=>'Iepirkšanās', 'health'=>'Veselība', 'fun'=>'Izklaide', 'pay'=>'Alga', 'other'=>'Citi',
+];
 
 function language(): string
 {
@@ -703,19 +708,21 @@ function language(): string
         return $language;
     }
     $requested = $_GET['lang'] ?? null;
-    if (in_array($requested, ['en','ru'], true)) {
+    if (in_array($requested, APP_LANGUAGES, true)) {
         setcookie('mm_language', $requested, [
             'expires'=>time() + 31536000, 'path'=>'/', 'httponly'=>true, 'samesite'=>'Lax',
             'secure'=>!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
         ]);
         return $language = $requested;
     }
-    return $language = ($_COOKIE['mm_language'] ?? '') === 'ru' ? 'ru' : 'en';
+    $saved = $_COOKIE['mm_language'] ?? '';
+    return $language = in_array($saved, APP_LANGUAGES, true) ? $saved : 'en';
 }
 
 function message(string $russian): string
 {
-    if (language() === 'ru') {
+    $language = language();
+    if ($language === 'ru') {
         return $russian;
     }
     static $english = [
@@ -837,16 +844,138 @@ function message(string $russian): string
         'Регистрация сейчас закрыта.' => 'Registration is currently closed.',
         'Общие аккаунты сейчас отключены.' => 'Multi-account access is currently off.',
     ];
-    return $english[$russian] ?? $russian;
+    static $latvian = [
+        'Хранилище заполнено. Освободите место, удалив ненужные фотографии.' => 'Krātuve ir pilna. Izdzēsiet nevajadzīgos čeku fotoattēlus, lai atbrīvotu vietu.',
+        'Проверьте длину и формат полей.' => 'Pārbaudiet lauku garumu un formātu.',
+        'Укажите корректную дату.' => 'Ievadiet derīgu datumu.',
+        'Проверьте сумму и число знаков после запятой.' => 'Pārbaudiet summu un ciparu skaitu aiz komata.',
+        'Введите сумму в допустимом диапазоне.' => 'Ievadiet summu atļautajā diapazonā.',
+        'Фото чека должно быть в формате JPEG.' => 'Čeka fotoattēlam jābūt JPEG formātā.',
+        'Выберите доступный кошелёк.' => 'Izvēlieties pieejamu maku.',
+        'Укажите тип операции.' => 'Izvēlieties darījuma veidu.',
+        'Операция недоступна для гостя.' => 'Šis darījums viesiem nav pieejams.',
+        'Выберите другой кошелёк для перевода.' => 'Pārskaitījumam izvēlieties citu saņēmēja maku.',
+        'Выберите категорию операции.' => 'Izvēlieties darījuma kategoriju.',
+        'Неверный идентификатор.' => 'Nederīgs identifikators.',
+        'Введите название кошелька.' => 'Ievadiet maka nosaukumu.',
+        'Выберите валюту.' => 'Izvēlieties valūtu.',
+        'Выберите тип кошелька.' => 'Izvēlieties maka veidu.',
+        'Выберите цвет.' => 'Izvēlieties krāsu.',
+        'Введите название категории.' => 'Ievadiet kategorijas nosaukumu.',
+        'Выберите тип категории.' => 'Izvēlieties kategorijas veidu.',
+        'Выберите значок.' => 'Izvēlieties ikonu.',
+        'Введите название бюджета.' => 'Ievadiet budžeta nosaukumu.',
+        'Проверьте параметры бюджета.' => 'Pārbaudiet budžeta iestatījumus.',
+        'Выберите кошельки бюджета.' => 'Izvēlieties budžeta makus.',
+        'Выберите категории расходов.' => 'Izvēlieties izdevumu kategorijas.',
+        'Укажите валюту бюджета.' => 'Izvēlieties budžeta valūtu.',
+        'Укажите период бюджета.' => 'Izvēlieties budžeta periodu.',
+        'Дата окончания должна быть позже начала.' => 'Beigu datums nedrīkst būt pirms sākuma datuma.',
+        'Выберите основную валюту.' => 'Izvēlieties pamatvalūtu.',
+        'Выберите тему.' => 'Izvēlieties tēmu.',
+        'Выберите цвет акцента.' => 'Izvēlieties akcenta krāsu.',
+        'Проверьте список курсов.' => 'Pārbaudiet valūtu kursu sarakstu.',
+        'Проверьте валютный курс.' => 'Pārbaudiet valūtas kursu.',
+        'В копии повреждена операция.' => 'Rezerves kopijā ir bojāts darījums.',
+        'В копии повреждены метки операции.' => 'Rezerves kopijā ir nederīgas darījuma atzīmes.',
+        'В копии повреждён перевод.' => 'Rezerves kopijā ir bojāts pārskaitījums.',
+        'Выберите JSON-копию Money Manager.' => 'Izvēlieties Money Manager JSON rezerves kopiju.',
+        'В копии отсутствует обязательный раздел.' => 'Rezerves kopijā trūkst obligātas sadaļas.',
+        'В копии есть повреждённая запись.' => 'Rezerves kopijā ir bojāts ieraksts.',
+        'В копии отсутствует категория «Прочее».' => 'Rezerves kopijā trūkst kategorijas “Citi”.',
+        'Неверная валюта в копии.' => 'Rezerves kopijā ir nederīga valūta.',
+        'В копии повреждён бюджет.' => 'Rezerves kopijā ir bojāts budžets.',
+        'В копии повреждён план.' => 'Rezerves kopijā ir bojāts plānotais maksājums.',
+        'Неверный период в копии.' => 'Rezerves kopijā ir nederīgs periods.',
+        'В одном файле должно быть до 5 000 операций.' => 'Katrā failā jābūt no 1 līdz 5000 darījumiem.',
+        'Некорректная запись.' => 'Nederīgs ieraksts.',
+        'Сумма должна отличаться от нуля.' => 'Summa nedrīkst būt nulle.',
+        'Валюта строки должна совпадать с валютой кошелька.' => 'Rindas valūtai jāsakrīt ar maka valūtu.',
+        'Укажите вид дохода или расхода.' => 'Izvēlieties ienākumu vai izdevumu.',
+        'Строка ' => 'Rinda ',
+        'Раздел доступен владельцу.' => 'Šī sadaļa ir pieejama īpašniekam.',
+        'У вас нет доступа к операции.' => 'Jums nav piekļuves šim darījumam.',
+        'Операция уже удалена.' => 'Darījums jau ir dzēsts.',
+        'Выберите расход и доход для перевода.' => 'Atlasiet vienu izdevumu un vienu ienākumu, lai izveidotu pārskaitījumu.',
+        'Обновите список операций.' => 'Atjauniniet darījumu sarakstu.',
+        'Выберите один расход и один доход.' => 'Izvēlieties vienu izdevumu un vienu ienākumu.',
+        'Для объединения нужны два разных кошелька и одна дата.' => 'Ierakstiem jābūt vienā datumā un dažādos makos.',
+        'Для запланированных операций измените исходный план.' => 'Atkārtotiem darījumiem labojiet sākotnējo plānoto maksājumu.',
+        'У переводов в одной валюте суммы должны совпадать.' => 'Pārskaitījumiem vienā valūtā summām jāsakrīt.',
+        'Сначала отсоедините одно из двух фото.' => 'Vispirms noņemiet vienu no abiem fotoattēliem.',
+        'Сократите заметки или список меток.' => 'Saīsiniet piezīmes vai atzīmju sarakstu.',
+        'Выберите операции.' => 'Atlasiet darījumus.',
+        'Выберите действие.' => 'Izvēlieties darbību.',
+        'Категория должна подходить всем выбранным операциям.' => 'Kategorijai jāatbilst visiem atlasītajiem darījumiem.',
+        'Введите одну метку.' => 'Ievadiet vienu atzīmi.',
+        'Список меток слишком длинный.' => 'Atzīmju saraksts ir pārāk garš.',
+        'Кошелёк уже удалён.' => 'Maks jau ir dzēsts.',
+        'В кошельке есть операции или планы. Создайте новый кошелёк для другой валюты.' => 'Makā ir darījumi vai plānoti maksājumi. Citai valūtai izveidojiet jaunu maku.',
+        'В кошельке есть бюджет. Удалите или перенесите его.' => 'Šim makam ir budžets. Vispirms pārvietojiet vai dzēsiet to.',
+        'Сначала остановите запланированные операции этого кошелька.' => 'Vispirms apturiet šī maka plānotos darījumus.',
+        'Категория уже удалена.' => 'Kategorija jau ir dzēsta.',
+        'Категория «Прочее» подходит всем операциям.' => 'Kategorijai “Citi” jābūt pieejamai gan ienākumiem, gan izdevumiem.',
+        'Категория используется в других типах операций.' => 'Kategorija tiek izmantota cita veida darījumiem.',
+        'Категория используется в бюджете.' => 'Kategorija tiek izmantota budžetā.',
+        'Выберите повторение.' => 'Izvēlieties atkārtošanās biežumu.',
+        'Введите имя участника или название доступа.' => 'Ievadiet viesa vārdu vai piekļuves nosaukumu.',
+        'Копия содержит повреждённые записи.' => 'Rezerves kopijā ir bojāti ieraksti.',
+        'Неизвестное действие.' => 'Nezināma darbība.',
+        'Выберите фото чека.' => 'Izvēlieties čeka fotoattēlu.',
+        'Распознавание чека временно недоступно.' => 'Čeku atpazīšana īslaicīgi nav pieejama.',
+        'Сессия истекла. Обновите страницу.' => 'Sesija ir beigusies. Pārlādējiet lapu.',
+        'Файл слишком большой.' => 'Fails ir pārāk liels.',
+        'Проверьте формат запроса.' => 'Pārbaudiet pieprasījuma formātu.',
+        'Метод недоступен.' => 'Metode nav atļauta.',
+        'Пароль должен содержать минимум 10 символов.' => 'Parolei jābūt vismaz 10 rakstzīmēm.',
+        'Слишком много попыток. Повторите вход через несколько минут.' => 'Pārāk daudz mēģinājumu. Mēģiniet pierakstīties vēlreiz pēc dažām minūtēm.',
+        'Неверный пароль.' => 'Nepareiza parole.',
+        'Ссылка доступа недействительна или отозвана.' => 'Piekļuves saite nav derīga vai ir atsaukta.',
+        'Войдите в приложение.' => 'Pierakstieties Money Manager.',
+        'Данные изменились на другом экране. Обновите страницу и повторите.' => 'Dati mainīti citā ierīcē. Pārlādējiet lapu un mēģiniet vēlreiz.',
+        'Текущий пароль неверен.' => 'Pašreizējā parole nav pareiza.',
+        'Фото чека недоступно.' => 'Čeka fotoattēls nav pieejams.',
+        'Не удалось прочитать JSON.' => 'Neizdevās nolasīt JSON datus.',
+        'Хранилище недоступно. Проверьте путь MONEY_MANAGER_DATA и права записи на сервере.' => 'Krātuve nav pieejama. Pārbaudiet MONEY_MANAGER_DATA ceļu un rakstīšanas atļaujas serverī.',
+        'Загрузка…' => 'Ielādē…',
+        'Основная навигация' => 'Galvenā navigācija',
+        'Название приложения должно содержать не более 60 символов в одной строке.' => 'Ievadiet lietotnes nosaukumu vienā rindā, nepārsniedzot 60 rakstzīmes.',
+        'Список категорий изменился. Обновите страницу и повторите.' => 'Kategoriju saraksts ir mainījies. Pārlādējiet lapu un mēģiniet vēlreiz.',
+        'Проверьте список карточек статистики.' => 'Pārbaudiet statistikas kartīšu sarakstu.',
+        'Выберите начальный период статистики.' => 'Izvēlieties noklusējuma statistikas periodu.',
+        'Метка больше не используется.' => 'Atzīme vairs netiek izmantota.',
+        'Выберите права доступа по ссылке.' => 'Izvēlieties saites piekļuves tiesības.',
+        'Доступ по ссылке разрешён только для просмотра.' => 'Šī saite nodrošina piekļuvi tikai skatīšanai.',
+        'Используйте от 3 до 40 латинских букв, цифр, точек, дефисов или подчёркиваний для логина.' => 'Lietotājvārdam izmantojiet 3–40 latīņu burtus, ciparus, punktus, defises vai pasvītras.',
+        'Введите имя длиной до 64 символов.' => 'Ievadiet vārdu līdz 64 rakstzīmēm.',
+        'Этот логин уже занят.' => 'Šis lietotājvārds jau ir aizņemts.',
+        'Неверный логин или пароль.' => 'Nepareizs lietotājvārds vai parole.',
+        'Этот кошелёк уже принадлежит вам.' => 'Šis maks jau pieder jums.',
+        'Общий кошелёк недоступен.' => 'Šis koplietotais maks nav pieejams.',
+        'Аккаунт изменился. Обновите страницу.' => 'Konts ir mainījies. Pārlādējiet lapu.',
+        'Хранилище аккаунтов заполнено.' => 'Kontu krātuve ir pilna.',
+        'Укажите, открыт ли доступ к аккаунтам.' => 'Norādiet, vai citi konti var piekļūt lietotnei.',
+        'Режим аккаунтов изменился. Обновите страницу.' => 'Kontu režīms ir mainījies. Pārlādējiet lapu.',
+        'Раздел доступен только администратору.' => 'Šī sadaļa ir pieejama tikai administratoram.',
+        'Выберите аккаунт для удаления.' => 'Izvēlieties kontu, kuru dzēst.',
+        'Выберите аккаунт пользователя для смены пароля.' => 'Izvēlieties lietotāja kontu, kura parole jāmaina.',
+        'Введённые пароли не совпадают.' => 'Jaunās paroles nesakrīt.',
+        'Регистрация сейчас закрыта.' => 'Reģistrācija pašlaik ir slēgta.',
+        'Общие аккаунты сейчас отключены.' => 'Vairāku kontu piekļuve pašlaik ir izslēgta.',
+    ];
+    return ($language === 'lv' ? ($latvian[$russian] ?? null) : null) ?? $english[$russian] ?? $russian;
 }
 
 function categoryAliases(array $category): array
 {
     $original = BUILTIN_CATEGORIES[$category['id']] ?? null;
-    if ($original && in_array($category['name'], [$original[0], $original[1]], true)) {
-        return [$original[0], $original[1]];
+    if ($original) {
+        $names = ['ru'=>$original[0], 'en'=>$original[1], 'lv'=>LATVIAN_CATEGORIES[$category['id']]];
+        if (in_array($category['name'], $names, true)) {
+            return $names;
+        }
     }
-    return [$category['name'], $category['name']];
+    return array_fill_keys(APP_LANGUAGES, $category['name']);
 }
 
 header('Content-Language: ' . language());
@@ -1144,7 +1273,7 @@ function publicState(array $state, string $role, string $scope, bool $accountMod
         $state['invites'] = array_map(fn($i) => ['wallet'=>$i['wallet'],'name'=>$i['name'],'readOnly'=>$i['readOnly'] ?? false], $state['invites']);
     }
     foreach ($state['categories'] as &$category) {
-        $category['displayName'] = categoryAliases($category)[language() === 'ru' ? 0 : 1];
+        $category['displayName'] = categoryAliases($category)[language()];
     }
     unset($category);
     foreach ($state['transactions'] as &$row) {
@@ -7312,6 +7441,9 @@ dialog.mm-sheet { padding-top:0; }
 .mm-language a { display:inline-flex; align-items:center; min-height:40px; padding:4px 11px; border-radius:var(--r); color:var(--label); background:var(--surface); }
 .mm-language a[aria-current] { color:var(--acc-ink); background:color-mix(in srgb,var(--acc) 13%,var(--surface)); }
 .mm-source { display:block; margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); width:fit-content; }
+#mm-pull-status { position:fixed; z-index:69; inset:calc(var(--sat) + 10px) 12px auto; width:fit-content; max-width:calc(100% - 24px);
+  margin-inline:auto; padding:8px 14px; border:var(--hair) solid var(--sep); border-radius:999px; background:var(--surface-2);
+  color:var(--label); font-size:var(--fs-footnote); text-align:center; box-shadow:0 4px 16px #0005; pointer-events:none; }
 #mm-toast { position:fixed; z-index:70; bottom:calc(95px + var(--sab)); inset-inline:16px; width:fit-content; max-width:min(500px,calc(100% - 32px)); margin:auto; padding:11px 15px; border-radius:var(--r); background:var(--surface-raised); color:var(--label); box-shadow:0 3px 20px #0006; }
 @media (min-width:620px) { :root { --pad:20px; } #app { padding-top:calc(20px + var(--sat)); } }
 @media (max-width:375px) { .mm-donut{width:93px} .mm-donut-core{width:66px;height:66px} .mm-stats{gap:10px} }
@@ -7325,6 +7457,7 @@ dialog.mm-sheet { padding-top:0; }
 <nav id="tabbar" aria-label="<?= message('Основная навигация') ?>" hidden></nav>
 <dialog class="sheet mm-sheet" id="mm-dialog" aria-labelledby="mm-dialog-title"></dialog>
 <dialog class="sheet mm-sheet mm-picker-sheet kb-lift" id="mm-picker-dialog" aria-labelledby="mm-picker-title"></dialog>
+<div id="mm-pull-status" aria-hidden="true" hidden></div>
 <div id="mm-toast" role="status" hidden></div>
 <script type="module">
 /* openGym: page-motion.js, sheet-dismiss.js, keyboard insets adapted for browsers, and selected icon paths. */
@@ -7794,10 +7927,395 @@ const russian = {
   "Path to the JSON file on this server": "Путь к файлу JSON на сервере",
   "Your session expired. The form is still open.": "Сессия истекла. Введённые данные остались в форме.",
   "Data changed while this form was open. Check the latest entry before trying again.": "Данные изменились, пока форма была открыта. Проверьте актуальную запись перед повторным сохранением.",
-  "Sign in in a new tab, then return to this form.": "Войдите в новой вкладке, затем вернитесь к этой форме."
+  "Sign in in a new tab, then return to this form.": "Войдите в новой вкладке, затем вернитесь к этой форме.",
+  "Pull down to refresh": "Потяните вниз для обновления",
+  "Release to refresh": "Отпустите для обновления",
+  "Refreshing…": "Обновляем…",
+  "Data refreshed.": "Данные обновлены.",
+  "Could not refresh data. Please try again.": "Не удалось обновить данные. Попробуйте ещё раз."
 };
-const t = (english, russianOverride) => language === 'ru' ? (russianOverride ?? russian[english] ?? english) : english;
-const locale = language === 'ru' ? 'ru-RU' : 'en-GB';
+const latvian = {
+  "Lime": "Laima zaļa",
+  "Blue": "Zila",
+  "Orange": "Oranža",
+  "Purple": "Violeta",
+  "Pink": "Rozā",
+  "Red": "Sarkana",
+  "Teal": "Zilganzaļa",
+  "Yellow": "Dzeltena",
+  "Expense": "Izdevums",
+  "Income": "Ienākumi",
+  "Transfer": "Pārskaitījums",
+  "Income and expenses": "Ienākumi un izdevumi",
+  "Card": "Karte",
+  "Cash": "Skaidra nauda",
+  "Savings": "Uzkrājumi",
+  "Credit": "Kredīts",
+  "Crypto wallet": "Kriptovalūtas maks",
+  "Once": "Vienreiz",
+  "Weekly": "Katru nedēļu",
+  "Monthly": "Katru mēnesi",
+  "Yearly": "Katru gadu",
+  "Custom range": "Pielāgots periods",
+  "Label": "Atzīme",
+  "Groceries": "Pārtika",
+  "Dining": "Ēšana ārpus mājām",
+  "Transport": "Transports",
+  "Home expenses": "Mājokļa izdevumi",
+  "Shopping": "Iepirkšanās",
+  "Health": "Veselība",
+  "Entertainment": "Izklaide",
+  "Money": "Nauda",
+  "Travel": "Ceļojumi",
+  "Gifts": "Dāvanas",
+  "Miscellaneous": "Dažādi",
+  "The server returned an incomplete response (HTTP ": "Serveris atgrieza nepilnīgu atbildi (HTTP ",
+  "The request failed.": "Pieprasījums neizdevās.",
+  "Source code · AGPL‑3.0": "Pirmkods · AGPL‑3.0",
+  "Wallet": "Maks",
+  "Expense chart": "Izdevumu diagramma",
+  "Income chart": "Ienākumu diagramma",
+  "This week": "Šī nedēļa",
+  "Mon": "Pr",
+  "Tue": "Ot",
+  "Wed": "Tr",
+  "Thu": "Ce",
+  "Fri": "Pk",
+  "Sat": "Se",
+  "Sun": "Sv",
+  "Previous week": "Iepriekšējā nedēļa",
+  "Next week": "Nākamā nedēļa",
+  "· Expenses": "· Izdevumi",
+  "No transactions on this day": "Šajā dienā nav darījumu",
+  "Today": "Šodien",
+  "Daily transactions": "Dienas darījumi",
+  "First wallet": "Pirmais maks",
+  "Open": "Atvērt",
+  "Create": "Izveidot",
+  "Total balance": "Kopējais atlikums",
+  "Shared wallet": "Koplietots maks",
+  "Show amounts": "Rādīt summas",
+  "Hide amounts": "Slēpt summas",
+  "Add exchange rates in Settings.": "Pievienojiet valūtu kursus iestatījumos.",
+  "Monthly income": "Mēneša ienākumi",
+  "Monthly expenses": "Mēneša izdevumi",
+  "Settings": "Iestatījumi",
+  "View statistics": "Skatīt statistiku",
+  "Amounts are hidden": "Summas ir paslēptas",
+  "Recent transactions": "Pēdējie darījumi",
+  "All": "Visi",
+  "Add your first income or expense.": "Pievienojiet pirmo ienākumu vai izdevumu.",
+  "No transactions found.": "Darījumi nav atrasti.",
+  "All wallets": "Visi maki",
+  "All categories": "Visas kategorijas",
+  "Category": "Kategorija",
+  "Expenses": "Izdevumi",
+  "Transfers": "Pārskaitījumi",
+  "From": "No",
+  "To": "Līdz",
+  "Search": "Meklēt",
+  "Name, category, or #label": "Nosaukums, kategorija vai #atzīme",
+  "Actions": "Darbības",
+  "Done": "Gatavs",
+  "Selected:": "Atlasīts:",
+  "Transactions": "Darījumi",
+  "Income and expense history": "Ienākumu un izdevumu vēsture",
+  "Select transactions": "Atlasīt darījumus",
+  "Rate needed": "Vajadzīgs valūtas kurss",
+  "Budgets": "Budžeti",
+  "All expenses": "Visi izdevumi",
+  "Edit budget": "Rediģēt budžetu",
+  "Over budget by ": "Budžets pārsniegts par ",
+  "Remaining: ": "Atlicis: ",
+  "Exchange rate needed": "Norādiet valūtas kursu",
+  " / day": " dienā",
+  "Budget used": "Izmantotā budžeta daļa",
+  "of": "no",
+  "Spending limits": "Tēriņu limiti",
+  "New budget": "Jauns budžets",
+  "No budgets yet.": "Vēl nav budžetu.",
+  "Scheduled": "Plānotie maksājumi",
+  "Other": "Citi",
+  "No transactions in this period.": "Šajā periodā nav darījumu.",
+  "Statistics": "Statistika",
+  "Income, expenses, and categories": "Ienākumi, izdevumi un kategorijas",
+  "Statistics wallet": "Statistikas maks",
+  "Week": "Nedēļa",
+  "Month": "Mēnesis",
+  "Year": "Gads",
+  "All time": "Viss periods",
+  "Statistics period": "Statistikas periods",
+  "By category": "Pa kategorijām",
+  "Wallets": "Maki",
+  "Cards, cash, and savings": "Kartes, skaidra nauda un uzkrājumi",
+  "Available wallets": "Pieejamie maki",
+  "Add wallet": "Pievienot maku",
+  "Create your first wallet.": "Izveidojiet pirmo maku.",
+  "Archive": "Arhīvs",
+  "Back to wallets": "Atpakaļ pie makiem",
+  "Edit wallet": "Rediģēt maku",
+  " · Archived": " · Arhivēts",
+  "Add": "Pievienot",
+  "Balance": "Atlikums",
+  "Sharing": "Koplietošana",
+  "Invite": "Uzaicināt",
+  "Link access": "Piekļuve ar saiti",
+  "Only the owner has access.": "Piekļuve ir tikai īpašniekam.",
+  "Upcoming and recurring payments": "Gaidāmie un regulārie maksājumi",
+  "Back to Settings": "Atpakaļ uz iestatījumiem",
+  "New scheduled payment": "Jauns plānotais maksājums",
+  "Paused": "Apturēts",
+  "Completed": "Pabeigts",
+  "No scheduled payments yet.": "Vēl nav plānoto maksājumu.",
+  "Appearance and currency": "Izskats un valūta",
+  "Theme, accent, and exchange rates": "Tēma, akcenta krāsa un valūtu kursi",
+  "Change password": "Mainīt paroli",
+  "Categories": "Kategorijas",
+  "Names, colours, and icons": "Nosaukumi, krāsas un ikonas",
+  "Scheduled transactions": "Plānotie darījumi",
+  "Payments and recurring entries": "Maksājumi un atkārtoti ieraksti",
+  "Data": "Dati",
+  "Import, export, and backup": "Imports, eksports un rezerves kopijas",
+  "Sign out": "Izrakstīties",
+  "Guest access": "Viesa piekļuve",
+  "Back to Home": "Atpakaļ uz sākumu",
+  "New category": "Jauna kategorija",
+  "Import and backups": "Imports un rezerves kopijas",
+  "Import CSV": "Importēt CSV",
+  "Bank statement or Spendee export": "Bankas izraksts vai Spendee eksports",
+  "Export CSV": "Eksportēt CSV",
+  "All transactions for Excel": "Visi darījumi darbam programmā Excel",
+  "Download backup": "Lejupielādēt rezerves kopiju",
+  "JSON with wallets, transactions, photos, and settings": "JSON fails ar makiem, darījumiem, fotoattēliem un iestatījumiem",
+  "Restore from JSON": "Atjaunot no JSON",
+  "Replace financial data with a backup": "Aizstāt finanšu datus ar rezerves kopiju",
+  "Set up Money Manager": "Iestatiet Money Manager",
+  "Personal finances": "Personīgās finanses",
+  "Create a password": "Izveidojiet paroli",
+  "Password": "Parole",
+  "Save and sign in": "Saglabāt un pierakstīties",
+  "Sign in": "Pierakstīties",
+  "Home": "Sākums",
+  "Selected: ": "Atlasīts: ",
+  "dd/mm/yyyy": "dd.mm.gggg.",
+  "Type": "Veids",
+  "Receipt photo": "Čeka fotoattēls",
+  "Add a photo": "Pievienot fotoattēlu",
+  "Camera or photo library": "Kamera vai fotoattēlu bibliotēka",
+  "Close": "Aizvērt",
+  "Save": "Saglabāt",
+  "New transaction": "Jauns darījums",
+  "This wallet is archived.": "Šis maks ir arhivēts.",
+  "Amount": "Summa",
+  "Date": "Datums",
+  "To wallet": "Saņēmēja maks",
+  "Amount received": "Saņemtā summa",
+  "Name": "Nosaukums",
+  "For example, groceries": "Piemēram, pārtikas pirkums",
+  "Labels": "Atzīmes",
+  "family, holiday": "ģimene, atvaļinājums",
+  "Note": "Piezīme",
+  "Repeat": "Atkārtot",
+  "Remove attached photo": "Noņemt pievienoto fotoattēlu",
+  "Attached receipt photo": "Pievienotais čeka fotoattēls",
+  "Edit schedule": "Rediģēt plānoto maksājumu",
+  "New schedule": "Jauns plānotais maksājums",
+  "Edit transaction": "Rediģēt darījumu",
+  "Delete": "Dzēst",
+  "Amount · ": "Summa · ",
+  "New wallet": "Jauns maks",
+  "For example, Cash": "Piemēram, Skaidra nauda",
+  "Currency": "Valūta",
+  "Opening balance": "Sākuma atlikums",
+  "Colour": "Krāsa",
+  "Archive wallet": "Arhivēt maku",
+  "Change category": "Mainīt kategoriju",
+  "Icon": "Ikona",
+  "For example, Groceries": "Piemēram, Pārtika",
+  "Expense categories": "Izdevumu kategorijas",
+  "Limit": "Limits",
+  "Period": "Periods",
+  "Recurrence start date": "Atkārtojumu sākuma datums",
+  "Start": "Sākums",
+  "End": "Beigas",
+  "Limit · ": "Limits · ",
+  "1 EUR in ": "1 EUR valūtā ",
+  "Theme": "Tēma",
+  "Dark": "Tumša",
+  "Light": "Gaiša",
+  "System": "Sistēmas iestatījums",
+  "Accent": "Akcenta krāsa",
+  "Base currency": "Pamatvalūta",
+  "Hide amounts on launch": "Startējot slēpt summas",
+  "Enter the value of 1 EUR in each wallet currency for your total balance and reports.": "Norādiet 1 EUR vērtību katra maka valūtā, lai aprēķinātu kopējo atlikumu un pārskatus.",
+  "All exchange rates": "Visi valūtu kursi",
+  "Select at least one transaction.": "Atlasiet vismaz vienu darījumu.",
+  "Bulk edit": "Rediģēt atlasītos",
+  "Action": "Darbība",
+  "Add label": "Pievienot atzīmi",
+  "Combine as a transfer": "Apvienot pārskaitījumā",
+  "Delete selected": "Dzēst atlasītos",
+  "All selected transactions will be deleted.": "Visi atlasītie darījumi tiks dzēsti.",
+  "Choose an expense and an income entry in different wallets on the same day.": "Izvēlieties vienas dienas izdevumu un ienākumu divos dažādos makos.",
+  "Apply": "Lietot",
+  "Invite to wallet": "Uzaicināt koplietot maku",
+  "Guest name or access label": "Viesa vārds vai piekļuves nosaukums",
+  "Anyone with the link can view and edit this wallet’s income and expenses.": "Ikviens, kam ir saite, var skatīt un labot šī maka ienākumus un izdevumus.",
+  "Create link": "Izveidot saiti",
+  "Wallet link": "Maka saite",
+  "Access link": "Piekļuves saite",
+  "Copy": "Kopēt",
+  "CSV file": "CSV fails",
+  "Date and amount are required. Negative amounts are expenses. You can map the columns manually.": "Datums un summa ir obligāti. Negatīvas summas ir izdevumi. Kolonnas varat norādīt manuāli.",
+  "Import": "Importēt",
+  "The CSV contains an unclosed quote.": "CSV failā trūkst noslēdzošās pēdiņas.",
+  "Check the CSV header and rows.": "Pārbaudiet CSV galveni un rindas.",
+  "The CSV must be smaller than 2.5 MB.": "CSV failam jābūt mazākam par 2,5 MB.",
+  "Column ": "Kolonna ",
+  "Skip": "Izlaist",
+  "rows. Check the columns before importing.": "rindas. Pirms importēšanas pārbaudiet kolonnas.",
+  "Map the required date and amount columns.": "Norādiet nepieciešamās datuma un summas kolonnas.",
+  "The file contains no income or expenses to import.": "Failā nav importējamu ienākumu vai izdevumu.",
+  "Choose an image up to 20 MB.": "Izvēlieties attēlu līdz 20 MB.",
+  "Choose a smaller image.": "Izvēlieties mazāku attēlu.",
+  "Tap to replace": "Pieskarieties, lai aizstātu",
+  "Processing photo…": "Apstrādā fotoattēlu…",
+  "The photo will be attached. Enter the amount and date manually.": "Fotoattēls tiks pievienots. Ievadiet summu un datumu manuāli.",
+  "Check the detected amount and date.": "Pārbaudiet atpazīto summu un datumu.",
+  "The photo will be attached. Enter the amount and date yourself.": "Fotoattēls tiks pievienots. Ievadiet summu un datumu manuāli.",
+  "Current password": "Pašreizējā parole",
+  "New password": "Jaunā parole",
+  "Set a new password": "Iestatīt jaunu paroli",
+  "Your administrator password": "Jūsu administratora parole",
+  "Confirm new password": "Atkārtojiet jauno paroli",
+  "The user will be signed out on all devices and will need the new password to sign in again.": "Lietotājs tiks izrakstīts visās ierīcēs. Lai pierakstītos atkārtoti, būs jāizmanto jaunā parole.",
+  "User password updated.": "Lietotāja parole nomainīta.",
+  "Link copied.": "Saite nokopēta.",
+  "Copy the selected link.": "Nokopējiet atlasīto saiti.",
+  "Delete transaction?": "Vai dzēst darījumu?",
+  "This transaction will be removed from your history and totals.": "Šis darījums tiks noņemts no vēstures un kopsummām.",
+  "Delete budget?": "Vai dzēst budžetu?",
+  "Your transaction history will be kept.": "Darījumu vēsture tiks saglabāta.",
+  "Delete schedule?": "Vai dzēst plānoto maksājumu?",
+  "Existing transactions will remain in your history.": "Jau izveidotie darījumi paliks vēsturē.",
+  "Revoke access?": "Vai atsaukt piekļuvi?",
+  "The link will no longer grant access to this wallet.": "Saite vairs nenodrošinās piekļuvi šim makam.",
+  "Revoke": "Atsaukt",
+  "Sign out?": "Vai izrakstīties?",
+  "You’ll need your password or a guest link to sign in again.": "Lai pierakstītos atkārtoti, būs vajadzīga parole vai viesa saite.",
+  "Backup file": "Rezerves kopijas fails",
+  "Replace current financial data and revoke guest links": "Aizstāt pašreizējos finanšu datus un atsaukt viesu saites",
+  "Restore": "Atjaunot",
+  "Confirm that you want to replace the current data.": "Apstipriniet pašreizējo datu aizstāšanu.",
+  "The backup must be smaller than 35 MB.": "Rezerves kopijai jābūt mazākai par 35 MB.",
+  "The file contains invalid JSON.": "Failā ir nederīgi JSON dati.",
+  "Imported: ": "Importēts: ",
+  " · transfers skipped: ": " · izlaisti pārskaitījumi: ",
+  "Saved.": "Saglabāts.",
+  "Language": "Valoda",
+  "App name": "Lietotnes nosaukums",
+  "Cancel selection": "Atcelt atlasi",
+  "Install app": "Instalēt lietotni",
+  "Add Money Manager to your home screen": "Pievienojiet Money Manager sākuma ekrānam",
+  "Open this page in Safari and tap Share.": "Atveriet šo lapu pārlūkā Safari un pieskarieties kopīgošanas pogai.",
+  "Choose Add to Home Screen.": "Izvēlieties iespēju pievienot sākuma ekrānam.",
+  "If shown, turn on Open as Web App, then tap Add.": "Ja redzama iespēja atvērt kā tīmekļa lietotni, ieslēdziet to un pieskarieties “Pievienot”.",
+  "Open this page in Chrome and tap the ⋮ menu.": "Atveriet šo lapu pārlūkā Chrome un pieskarieties izvēlnei ⋮.",
+  "Choose Install app or Add to Home Screen, then confirm.": "Izvēlieties instalēt lietotni vai pievienot to sākuma ekrānam un apstipriniet.",
+  "The app needs a connection to this server to view and save your finances.": "Lai skatītu un saglabātu finanšu datus, lietotnei nepieciešams savienojums ar šo serveri.",
+  "Open this site over HTTPS to install it on a phone.": "Lai instalētu lietotni tālrunī, atveriet šo vietni, izmantojot HTTPS.",
+  "Sort categories": "Kārtot kategorijas",
+  "Sort A–Z": "Kārtot A–Z",
+  "Drag the handles to change the order.": "Velciet aiz rokturiem, lai mainītu secību.",
+  "Move up": "Pārvietot uz augšu",
+  "Move down": "Pārvietot uz leju",
+  "Drag to reorder": "Velciet, lai mainītu secību",
+  "Select a bar for details.": "Atlasiet stabiņu, lai skatītu informāciju.",
+  "Chart details": "Diagrammas dati",
+  "View category breakdown": "Skatīt sadalījumu pa kategorijām",
+  "View transactions": "Skatīt darījumus",
+  "Recent entries in this selection": "Pēdējie darījumi atlasītajā periodā",
+  "Key figures": "Galvenie rādītāji",
+  "Period comparison": "Periodu salīdzinājums",
+  "Cash flow": "Naudas plūsma",
+  "Balance history": "Atlikuma vēsture",
+  "Spending calendar": "Izdevumu kalendārs",
+  "Category breakdown": "Sadalījums pa kategorijām",
+  "No-spend days": "Dienas bez tēriņiem",
+  "Daily spending": "Dienas izdevumi",
+  "Savings rate": "Uzkrājumu īpatsvars",
+  "Previous:": "Iepriekš:",
+  "Select a day for details.": "Atlasiet dienu, lai skatītu informāciju.",
+  "Balance on this date": "Atlikums šajā datumā",
+  "Customize statistics": "Pielāgot statistiku",
+  "Default period": "Noklusējuma periods",
+  "Cards and default period": "Kartītes un noklusējuma periods",
+  "Display": "Attēlojums",
+  "Finance management": "Finanšu pārvaldība",
+  "Data and access": "Dati un piekļuve",
+  "Search settings": "Meklēt iestatījumus",
+  "No matching settings.": "Atbilstoši iestatījumi nav atrasti.",
+  "All labels": "Visas atzīmes",
+  "Filter by label": "Filtrēt pēc atzīmes",
+  "Manage labels": "Pārvaldīt atzīmes",
+  "Find, rename, or remove labels": "Meklējiet, pārdēvējiet vai noņemiet atzīmes",
+  "No labels yet.": "Vēl nav atzīmju.",
+  "Rename label": "Pārdēvēt atzīmi",
+  "Remove label": "Noņemt atzīmi",
+  "Remove label?": "Vai noņemt atzīmi?",
+  "Remove {label} from all transactions and schedules?": "Vai noņemt atzīmi {label} no visiem darījumiem un plānotajiem maksājumiem?",
+  "View only": "Tikai skatīšanai",
+  "Can edit": "Var rediģēt",
+  "Anyone with the link can view this wallet’s income and expenses.": "Ikviens, kam ir saite, var skatīt šī maka ienākumus un izdevumus.",
+  "Anyone with the link can add, edit, and delete this wallet’s income and expenses.": "Ikviens, kam ir saite, var pievienot, labot un dzēst šī maka ienākumus un izdevumus.",
+  "Transaction details": "Darījuma informācija",
+  "No labeled transactions in this period.": "Šajā periodā nav darījumu ar atzīmēm.",
+  "Show more labels": "Rādīt vairāk atzīmju",
+  "Transactions with several labels appear under each one.": "Darījumi ar vairākām atzīmēm parādās pie katras no tām.",
+  "Create account": "Izveidot kontu",
+  "Your name": "Jūsu vārds",
+  "Username": "Lietotājvārds",
+  "Back to sign in": "Atpakaļ uz pierakstīšanos",
+  "Use 3 to 40 letters, numbers, dots, hyphens, or underscores for your username.": "Lietotājvārdam izmantojiet 3–40 latīņu burtus, ciparus, punktus, defises vai pasvītras.",
+  "Sign in or create an account to add this shared wallet.": "Pierakstieties vai izveidojiet kontu, lai pievienotu šo koplietoto maku.",
+  "Shared with you": "Ar jums koplietotie",
+  "My account": "Mans konts",
+  "Remove from my account": "Noņemt no mana konta",
+  "Remove shared wallet?": "Vai noņemt koplietoto maku?",
+  "You can add it again using an active sharing link.": "Varat to atkal pievienot, izmantojot aktīvu koplietošanas saiti.",
+  "Accounts": "Konti",
+  "Registration and account management": "Reģistrācija un kontu pārvaldība",
+  "Anyone can create an account.": "Ikviens var izveidot kontu.",
+  "Other accounts are paused while this mode is off.": "Kamēr šis režīms ir izslēgts, pārējie lietotāji nevar pierakstīties.",
+  "Administrator": "Administrators",
+  "Deletion pending": "Dzēšana nav pabeigta",
+  "Multi-account mode": "Vairāku kontu režīms",
+  "Change access": "Mainīt piekļuvi",
+  "Enable multi-account mode": "Ieslēgt vairāku kontu režīmu",
+  "Registered accounts": "Reģistrētie konti",
+  "You will sign in with this username and your current password.": "Pierakstoties izmantojiet šo lietotājvārdu un pašreizējo paroli.",
+  "Turning this off pauses registration and access for other accounts. Their data is kept.": "Izslēdzot šo režīmu, reģistrācija un citu kontu piekļuve tiek apturēta. Dati tiek saglabāti.",
+  "Delete account?": "Vai dzēst kontu?",
+  "Delete the account {name} and all its financial data?": "Vai dzēst kontu {name} un visus tā finanšu datus?",
+  "Delete account": "Dzēst kontu",
+  "Sign in to add this shared wallet.": "Pierakstieties, lai pievienotu šo koplietoto maku.",
+  "Choose an option": "Izvēlieties iespēju",
+  "Search options": "Meklēt sarakstā",
+  "No matching options.": "Nav atbilstošu iespēju.",
+  "Storage location": "Datu glabāšanas vieta",
+  "Path to the JSON file on this server": "Ceļš uz JSON failu šajā serverī",
+  "Your session expired. The form is still open.": "Sesija ir beigusies. Ievadītie dati joprojām ir veidlapā.",
+  "Data changed while this form was open. Check the latest entry before trying again.": "Dati mainījās, kamēr veidlapa bija atvērta. Pirms atkārtota mēģinājuma pārbaudiet jaunāko ierakstu.",
+  "Sign in in a new tab, then return to this form.": "Pierakstieties jaunā cilnē un atgriezieties šajā veidlapā.",
+  "Pull down to refresh": "Pavelciet uz leju, lai atjauninātu",
+  "Release to refresh": "Atlaidiet, lai atjauninātu",
+  "Refreshing…": "Atjaunina…",
+  "Data refreshed.": "Dati atjaunināti.",
+  "Could not refresh data. Please try again.": "Neizdevās atjaunināt datus. Mēģiniet vēlreiz."
+};
+const translations = {ru:russian,lv:latvian}[language];
+const t = (english, russianOverride) => (language === 'ru' ? russianOverride : undefined) ?? translations?.[english] ?? english;
+const locale = {ru:'ru-RU',lv:'lv-LV'}[language] || 'en-GB';
 const app = document.querySelector('#app');
 const nav = document.querySelector('#tabbar');
 const dialog = document.querySelector('#mm-dialog');
@@ -8074,7 +8592,7 @@ function accept(response) {
 }
 const appName = () => S.settings?.appName || 'Money Manager';
 function languageLinks() {
-  const links=[['en','English'],['ru','Русский']].map(([code,label])=>{
+  const links=[['en','English'],['ru','Русский'],['lv','Latviešu']].map(([code,label])=>{
     const url=new URL(location.href);
     url.searchParams.set('lang',code);
     return `<a href="${esc(url.href)}" lang="${code}" ${code===language?'aria-current="true"':''}>${label}</a>`;
@@ -9051,13 +9569,13 @@ const fLabel = (label,input) => input.startsWith('<span class="mm-picker"')
   : `<label><span>${esc(label)}</span>${input}</label>`;
 const textField = (name,value='',attrs='') => `<input class="field" name="${name}" value="${esc(value)}" ${attrs}>`;
 const check = (name,label,state) => `<label class="mm-check"><input type="checkbox" name="${name}" ${state?'checked':''}> ${esc(label)}</label>`;
-const shortDate = value => value ? value.split('-').reverse().join(language==='ru'?'.':'/') : t("dd/mm/yyyy");
+const shortDate = value => value ? value.split('-').reverse().join(language==='en'?'/':'.')+(language==='lv'?'.':'') : t("dd/mm/yyyy");
 function dateControl(name,value,attrs='') {
   return `<span class="mm-date">${icon('calendar')}<span class="mm-date-output" aria-hidden="true">${esc(shortDate(value))}</span>
     <input type="date" name="${name}" value="${esc(value)}" min="1900-01-01" max="2099-12-31" ${attrs}></span>`;
 }
 const dateField = (name,value) => dateControl(name,value,'required');
-const amountField = (name,value='') => textField(name,value,`inputmode="decimal" maxlength="24" placeholder="${language==='ru'?'0,00':'0.00'}" required`);
+const amountField = (name,value='') => textField(name,value,`inputmode="decimal" maxlength="24" placeholder="${language==='en'?'0.00':'0,00'}" required`);
 const fileField = (name,accept,attributes='') => `<input class="field" type="file" name="${name}" accept="${accept}" ${attributes}>`;
 function syncDate(input) {
   const output=input.closest('.mm-date')?.querySelector('.mm-date-output');
@@ -9275,12 +9793,12 @@ function importForm() {
 const csvNames={
   date:['Дата','date','booking date','transaction date','дата операции','datums','grāmatošanas datums'],
   amount:['Сумма','amount','sum','total','сумма операции','summa'],
-  name:['Название','name','payee','merchant','description','details','описание','saņēmējs','maksājuma mērķis'],
+  name:['Название','name','payee','merchant','description','details','описание','nosaukums','saņēmējs','maksājuma mērķis'],
   currency:['Валюта','currency','ccy','valūta'],
-  type:['Тип','type','transaction type','tips'],
+  type:['Тип','type','transaction type','tips','veids','darījuma veids'],
   category:['Категория','category','kategorija'],
   note:['Заметка','note','notes','comment','piezīme'],
-  labels:['Метки','labels','tags','теги']
+  labels:['Метки','labels','tags','теги','atzīmes']
 };
 const csvFieldLabels={date:t('Date'),amount:t('Amount'),name:t('Name'),currency:t('Currency'),
   type:t('Type'),category:t('Category'),note:t('Note'),labels:t('Labels')};
@@ -9359,9 +9877,9 @@ async function mappedCSV(el) {
       if (col!=='') row[key]=raw[Number(col)] || '';
     }
     const kind=(row.type || '').toLocaleLowerCase(locale).replace(/[_-]/g,' ');
-    if (kind.includes('transfer') || kind.includes('перевод')) { skipped++; continue; }
-    if (['expense','расход','debit','out','withdrawal'].includes(kind)) row.type='expense';
-    else if (['income','доход','credit','in','deposit'].includes(kind)) row.type='income';
+    if (kind.includes('transfer') || kind.includes('перевод') || kind.includes('pārskaitījum')) { skipped++; continue; }
+    if (['expense','расход','debit','out','withdrawal','izdevums','izdevumi'].includes(kind)) row.type='expense';
+    else if (['income','доход','credit','in','deposit','ienākums','ienākumi'].includes(kind)) row.type='income';
     else delete row.type;
     row.date=csvDate(row.date);
     row.amount=csvAmount(row.amount);
@@ -9892,24 +10410,89 @@ async function start() {
     else renderLogin(error.message);
   }
 }
-async function refreshSession() {
-  if (!S.settings || dialog.open || pickerDialog.open || requestBusy || document.hidden) return;
+const editingInput = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
+function canRefreshSession() {
+  return S.settings && !dialog.open && !pickerDialog.open && !requestBusy && !document.hidden
+    && !document.activeElement?.closest(editingInput);
+}
+let pendingRefresh;
+function refreshSession() {
+  if (!canRefreshSession()) return Promise.resolve(false);
+  if (!pendingRefresh) pendingRefresh=loadCurrentSession().finally(()=>{pendingRefresh=undefined;});
+  return pendingRefresh;
+}
+async function loadCurrentSession() {
+  const previous=session;
   try {
     const next=await call('state');
-    if (!dialog.open && !pickerDialog.open && !requestBusy &&
-        (next.data?.version !== S.version || next.today !== today || next.role !== session.role
+    if (previous!==session || !canRefreshSession()) return false;
+    if (next.data?.version !== S.version || next.today !== today || next.role !== session.role
           || next.canEdit !== session.canEdit || next.account?.username !== session.account?.username
           || JSON.stringify(next.shared) !== JSON.stringify(session.shared)
-          || JSON.stringify(next.administration) !== JSON.stringify(session.administration))) {
+          || JSON.stringify(next.administration) !== JSON.stringify(session.administration)) {
       accept(next);
       render();
     }
+    return true;
   } catch (error) {
-    if (error.code==='workspace_unavailable' && !dialog.open && !pickerDialog.open && !requestBusy) {
+    if (error.code==='workspace_unavailable' && previous===session && canRefreshSession()) {
       location.replace(workspaceUrl(''));
     }
+    return false;
   }
 }
+const pullStatus=document.querySelector('#mm-pull-status');
+const refreshDistance=76;
+let refreshPull;
+let refreshingByTouch=false;
+function resetRefreshPull() {
+  refreshPull=undefined;
+  if (!refreshingByTouch) pullStatus.hidden=true;
+}
+async function refreshByTouch() {
+  if (refreshingByTouch || !canRefreshSession()) return;
+  refreshingByTouch=true;
+  pullStatus.textContent=t('Refreshing…');
+  pullStatus.hidden=false;
+  try {
+    const refreshed=await refreshSession();
+    if (refreshed) showToast(t('Data refreshed.'));
+    else if (canRefreshSession()) showToast(t('Could not refresh data. Please try again.'));
+  } finally {
+    refreshingByTouch=false;
+    pullStatus.hidden=true;
+  }
+}
+app.addEventListener('touchstart', event=>{
+  if (event.touches.length!==1) return resetRefreshPull();
+  if (refreshingByTouch || !canRefreshSession() || window.scrollY>1
+      || event.target.closest(editingInput) || scrolledAboveTop(event.target,app)) return;
+  const touch=event.touches[0];
+  refreshPull={id:touch.identifier,x:touch.clientX,y:touch.clientY,distance:0};
+},{passive:true});
+app.addEventListener('touchmove', event=>{
+  if (!refreshPull) return;
+  const touch=event.touches[0];
+  if (event.touches.length!==1 || touch.identifier!==refreshPull.id || !canRefreshSession() || window.scrollY>1) return resetRefreshPull();
+  const distance=touch.clientY-refreshPull.y;
+  const sideways=Math.abs(touch.clientX-refreshPull.x);
+  if (distance < -8 || (sideways>12 && sideways>distance)) return resetRefreshPull();
+  refreshPull.distance=distance;
+  if (distance<12) {
+    pullStatus.hidden=true;
+    return;
+  }
+  if (event.cancelable) event.preventDefault();
+  pullStatus.textContent=distance>=refreshDistance?t('Release to refresh'):t('Pull down to refresh');
+  pullStatus.hidden=false;
+},{passive:false});
+app.addEventListener('touchend', event=>{
+  if (!refreshPull || !Array.from(event.changedTouches).some(touch=>touch.identifier===refreshPull.id)) return;
+  const shouldRefresh=refreshPull.distance>=refreshDistance && window.scrollY<=1;
+  resetRefreshPull();
+  if (shouldRefresh) void refreshByTouch();
+},{passive:true});
+app.addEventListener('touchcancel',resetRefreshPull,{passive:true});
 document.addEventListener('visibilitychange',refreshSession);
 setInterval(refreshSession,60000);
 start();

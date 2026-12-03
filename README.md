@@ -34,7 +34,7 @@ Mobile screens shown with demo data. Click any screenshot to open the full-size 
 - Review spending and income by category, wallet, and period. The phone-first interface has illustrated pickers, a weekly calendar, and light and dark themes.
 - Share a wallet through a revocable guest link. Import and export CSV, and download or restore a full JSON backup.
 - In multi-account mode, anyone can create a personal account. A wallet shared with that account appears under **Wallets → Shared with you**.
-- Use the app in English by default, or switch to Russian on the sign-in screen or under Settings. The language is remembered in the browser.
+- Use the app in English by default. Switch to Latvian or Russian on the sign-in screen or under Settings. The browser remembers your choice.
 
 Bank statements can be imported from CSV with column mapping and duplicate detection for repeat imports. Receipt text recognition is optional.
 
@@ -77,7 +77,7 @@ Open the app over HTTPS and choose **Settings → Install app**. You can also fi
 - **Android** — confirm installation when Chrome prompts you. You can also install from Chrome’s menu.
 - **iPhone and iPad** — open the app in Safari, tap **Share → Add to Home Screen**, then enable **Open as Web App** if the option appears. Tap **Add**.
 
-Launch Money Manager from its home screen icon. The installed web app connects to your existing server and may ask you to sign in again.
+Launch Money Manager from its home screen icon. The installed web app connects to your existing server and may ask you to sign in again. On a touchscreen, pull down from the top of a signed-in screen and release to fetch the latest data. Finish editing any open form before refreshing.
 
 ## Storage and backups
 
