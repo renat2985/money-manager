@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.5 · 2026-12-04
+
+- Keep each label on one line in transaction and schedule forms on narrow screens.
+
 ## v1.2.4 · 2026-12-04
 
 - Transaction and scheduled payment forms suggest up to eight frequently used labels, search existing labels as you type, and keep selected labels visible for one-tap removal.

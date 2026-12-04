@@ -680,7 +680,7 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
-const APP_RELEASE = 'v1.2.4';
+const APP_RELEASE = 'v1.2.5';
 const APP_ICON_VERSION = 2;
 const REMEMBER_LIFETIME = 30 * 86400;
 const APP_LANGUAGES = ['en','ru','lv'];
@@ -7432,7 +7432,9 @@ button.wl-summary{width:100%;padding:0 0 10px;text-align:start;border-radius:var
 .mm-tx-item .mm-label-chips { padding:0 12px 9px; }
 .mm-label-chip { max-width:100%; min-height:32px; border-radius:999px; padding:4px 11px; background:var(--acc-soft); color:var(--acc-ink); font-size:var(--fs-footnote); text-align:start; overflow-wrap:anywhere; }
 .mm-label-chip:active { background:var(--acc-line); }
-.mm-entry-labels .mm-label-chip { display:inline-flex; align-items:center; gap:6px; }
+.mm-entry-labels .mm-label-chip { display:inline-flex; flex:none; inline-size:max-content; align-items:center; gap:6px; }
+.mm-entry-label-text { min-inline-size:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mm-entry-labels .mm-label-chip > [aria-hidden=true] { flex:none; }
 .mm-entry-label-suggestions .mm-label-chip[aria-pressed=false] { background:var(--surface-2); color:var(--label); }
 .mm-entry-label-status:empty { display:none; }
 .mm-read-note { white-space:pre-wrap; overflow-wrap:anywhere; }
@@ -9959,11 +9961,11 @@ function bindEntryLabels(group) {
     selected.innerHTML=[...attached].map(label=>{
       const description=t('Remove {label} from this entry').replace('{label}',()=>labelText(label));
       return `<button type="button" class="mm-label-chip" data-remove-entry-label="${esc(label)}"
-        aria-label="${esc(description)}"><span>${esc(labelText(label))}</span><span aria-hidden="true">×</span></button>`;
+        aria-label="${esc(description)}"><span class="mm-entry-label-text">${esc(labelText(label))}</span><span aria-hidden="true">×</span></button>`;
     }).join('');
     selected.hidden=!attached.size;
     suggestions.innerHTML=offers.map(label=>`<button type="button" class="mm-label-chip" data-add-entry-label="${esc(label)}"
-      aria-pressed="${attached.has(label)}">${esc(labelText(label))}</button>`).join('');
+      aria-pressed="${attached.has(label)}"><span class="mm-entry-label-text">${esc(labelText(label))}</span></button>`).join('');
     suggestions.hidden=!offers.length;
   }
 
