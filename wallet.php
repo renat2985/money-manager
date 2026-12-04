@@ -680,8 +680,9 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
-const APP_RELEASE = 'v1.2.2';
+const APP_RELEASE = 'v1.2.3';
 const APP_ICON_VERSION = 2;
+const REMEMBER_LIFETIME = 30 * 86400;
 const APP_LANGUAGES = ['en','ru','lv'];
 const REPORT_CARDS = ['summary','comparison','cashFlow','balance','heatmap','labels','categories'];
 const REPORT_CARDS_VERSION = 2;
@@ -846,6 +847,7 @@ function message(string $russian): string
         'Общий кошелёк недоступен.' => 'This shared wallet is unavailable.',
         'Аккаунт изменился. Обновите страницу.' => 'The account changed. Reload the page.',
         'Хранилище аккаунтов заполнено.' => 'The account registry is full.',
+        'Запоминание входа доступно по HTTPS.' => 'Remembering sign-in requires HTTPS.',
         'Укажите, открыт ли доступ к аккаунтам.' => 'Choose whether other accounts can access the app.',
         'Режим аккаунтов изменился. Обновите страницу.' => 'Account mode has changed. Reload the page.',
         'Раздел доступен только администратору.' => 'This section is only available to the administrator.',
@@ -965,6 +967,7 @@ function message(string $russian): string
         'Общий кошелёк недоступен.' => 'Šis koplietotais maks nav pieejams.',
         'Аккаунт изменился. Обновите страницу.' => 'Konts ir mainījies. Pārlādējiet lapu.',
         'Хранилище аккаунтов заполнено.' => 'Kontu krātuve ir pilna.',
+        'Запоминание входа доступно по HTTPS.' => 'Pierakstīšanās saglabāšanai nepieciešams HTTPS.',
         'Укажите, открыт ли доступ к аккаунтам.' => 'Norādiet, vai citi konti var piekļūt lietotnei.',
         'Режим аккаунтов изменился. Обновите страницу.' => 'Kontu režīms ir mainījies. Pārlādējiet lapu.',
         'Раздел доступен только администратору.' => 'Šī sadaļa ir pieejama tikai administratoram.',
@@ -1205,6 +1208,107 @@ function withPrivateLock(string $path, callable $run)
     }
 }
 
+function rememberCookiePath(): ?string
+{
+    $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+    return session_get_cookie_params()['secure'] && is_string($path)
+        && preg_match('~^/(?!/)[A-Za-z0-9._/%-]*$~D', $path) ? $path : null;
+}
+
+function rememberCookieName(): string
+{
+    return 'mm_remember_' . substr(hash('sha256', __FILE__), 0, 12);
+}
+
+function rememberTokenKey(): string
+{
+    $token = $_COOKIE[rememberCookieName()] ?? '';
+    return rememberCookiePath() !== null && is_string($token) && preg_match('/^[a-f0-9]{64}$/D', $token)
+        ? hash('sha256', $token) : '';
+}
+
+function withRememberedDevices(callable $run)
+{
+    return withPrivateJson(storagePath() . '.sessions.json', fn() => ['schema'=>1,'devices'=>[]],
+        function (array &$store) use ($run) {
+            if (!is_array($store['devices'] ?? null)) {
+                throw new RuntimeException('Invalid remembered device storage');
+            }
+            return $run($store['devices']);
+        }, 'Хранилище аккаунтов заполнено.');
+}
+
+function rememberedDevice(): ?array
+{
+    static $devices = [];
+    $key = rememberTokenKey();
+    if ($key === '') {
+        return null;
+    }
+    if (!array_key_exists($key, $devices)) {
+        $devices[$key] = null;
+        try {
+            if (is_file(storagePath() . '.sessions.json')) {
+                $devices[$key] = withRememberedDevices(fn(array $devices): ?array => $devices[$key] ?? null);
+            }
+        } catch (Throwable $error) {
+            error_log('Money Manager: Could not read remembered sign-in: ' . $error->getMessage());
+        }
+    }
+    $device = $devices[$key];
+    return ($device['expires'] ?? 0) > time() ? $device : null;
+}
+
+function remembersAccount(string $subject, string $passwordHash): bool
+{
+    $device = rememberedDevice();
+    return $passwordHash !== '' && ($device['subject'] ?? null) === $subject
+        && hash_equals(hash('sha256', $passwordHash), $device['proof'] ?? '');
+}
+
+function writeRememberCookie(string $token, int $expires, string $path): void
+{
+    if (!setcookie(rememberCookieName(), $token, [
+        'expires'=>$expires, 'path'=>$path, 'secure'=>true, 'httponly'=>true, 'samesite'=>'Strict',
+    ])) {
+        throw new RuntimeException('Could not send remembered sign-in cookie');
+    }
+}
+
+function forgetRememberedDevice(): void
+{
+    $path = rememberCookiePath();
+    if ($path === null || !isset($_COOKIE[rememberCookieName()])) {
+        return;
+    }
+    $key = rememberTokenKey();
+    if ($key !== '' && is_file(storagePath() . '.sessions.json')) {
+        withRememberedDevices(function (array &$devices) use ($key): void { unset($devices[$key]); });
+    }
+    writeRememberCookie('', 1, $path);
+    unset($_COOKIE[rememberCookieName()]);
+}
+
+function rememberDevice(string $subject, string $passwordHash): void
+{
+    $path = rememberCookiePath();
+    requireInput($path !== null, 'Запоминание входа доступно по HTTPS.');
+    if (remembersAccount($subject, $passwordHash)) {
+        return;
+    }
+    $previous = rememberTokenKey();
+    $token = bin2hex(random_bytes(32));
+    $expires = time() + REMEMBER_LIFETIME;
+    withRememberedDevices(function (array &$devices) use ($previous, $token, $subject, $passwordHash, $expires): void {
+        $now = time();
+        $devices = array_filter($devices, fn(array $device): bool => $device['expires'] > $now);
+        unset($devices[$previous]);
+        $devices[hash('sha256', $token)] = ['subject'=>$subject, 'proof'=>hash('sha256', $passwordHash), 'expires'=>$expires];
+    });
+    writeRememberCookie($token, $expires, $path);
+    $_COOKIE[rememberCookieName()] = $token;
+}
+
 function field(array $input, string $key, int $max = 100, string $default = ''): string
 {
     $value = $input[$key] ?? $default;
@@ -1245,8 +1349,18 @@ function role(array $state): array
         && hash_equals(hash('sha256', $state['password']), $_SESSION['owner'])) {
         return ['owner', '', true];
     }
+    if (remembersAccount('owner', $state['password'])) {
+        return ['owner', '', true];
+    }
     $invite = $state['invites'][$_SESSION['invite'] ?? ''] ?? null;
     return $invite ? ['guest', $invite['wallet'], !($invite['readOnly'] ?? false)] : ['login', '', false];
+}
+
+function signInOwner(string $passwordHash): void
+{
+    session_regenerate_id(true);
+    $_SESSION['owner'] = hash('sha256', $passwordHash);
+    unset($_SESSION['invite']);
 }
 
 function scopedCategories(array $state, string $wallet): array
@@ -1907,6 +2021,7 @@ function initializeAdministrator(string $passwordHash, array $input): void
 {
     $account = ['id'=>uid(), 'password'=>$passwordHash] + accountProfile($input);
     $open = openAccountSetting($input);
+    forgetRememberedDevice();
     withAccountRegistry(function (array &$registry) use ($account, $open): void {
         requireInput($registry['admin'] === '', 'Режим аккаунтов изменился. Обновите страницу.');
         $registry['admin'] = $account['id'];
@@ -2009,11 +2124,18 @@ function accountRate(string $action, int $limit): void
 function signedInAccount(): ?array
 {
     [$id, $proof] = $_SESSION['account'] ?? ['', ''];
-    if ($id === '' || $proof === '') {
+    if ($id !== '' && $proof !== '') {
+        $account = withAccountRegistry(fn(array $registry) => accountEnabled($registry, $id) ? $registry['accounts'][$id] : null);
+        if ($account && hash_equals(hash('sha256', $account['password']), $proof)) {
+            return $account;
+        }
+    }
+    $subject = rememberedDevice()['subject'] ?? '';
+    if ($subject === '' || $subject === 'owner') {
         return null;
     }
-    $account = withAccountRegistry(fn(array $registry) => accountEnabled($registry, $id) ? $registry['accounts'][$id] : null);
-    return $account && hash_equals(hash('sha256', $account['password']), $proof) ? $account : null;
+    $account = withAccountRegistry(fn(array $registry) => accountEnabled($registry, $subject) ? $registry['accounts'][$subject] : null);
+    return $account && remembersAccount($subject, $account['password']) ? $account : null;
 }
 
 function signInAccount(array $account): void
@@ -2061,6 +2183,7 @@ function accountAuthentication(string $action, array $input): array
         $valid = password_verify($password, $account['password'] ?? '$2y$10$KbQiBb49KN8YeKA3wW5HbeFzIehFs2xaSyypSm2/IaqZXUQ.8ha4e');
         requireInput($account && $valid, 'Неверный логин или пароль.');
     }
+    forgetRememberedDevice();
     signInAccount($account);
     return $account;
 }
@@ -2069,6 +2192,7 @@ function updateAccountPassword(array $account, array $input): array
 {
     verifyCurrentAccountPassword($account, $input);
     $hash = password_hash(newAccountPassword($input['password'] ?? ''), PASSWORD_DEFAULT);
+    forgetRememberedDevice();
     withAccountRegistry(function (array &$registry) use ($account, $hash): void {
         $id = $account['id'];
         requireInput(accountEnabled($registry, $id) && $registry['accounts'][$id]['password'] === $account['password'], 'Сессия истекла. Обновите страницу.');
@@ -2224,6 +2348,11 @@ function accountRequest(string $action, string $method, array $input, array $con
         $account = signedInAccount();
     }
     if (!$account) {
+        if ($method === 'POST' && $action === 'logout') {
+            forgetRememberedDevice();
+            unset($_SESSION['account']);
+            session_regenerate_id(true);
+        }
         if (($method === 'GET' && $action === 'state') || ($method === 'POST' && $action === 'logout')) {
             respond(['accounts'=>true,'registrationOpen'=>$config['open'],'role'=>'login','setup'=>false]);
         }
@@ -2234,6 +2363,7 @@ function accountRequest(string $action, string $method, array $input, array $con
         respond(['code'=>'account_changed','error'=>'Аккаунт изменился. Обновите страницу.'], 409);
     }
     if ($method === 'POST' && $action === 'logout') {
+        forgetRememberedDevice();
         unset($_SESSION['account']);
         session_regenerate_id(true);
         respond(['accounts'=>true,'registrationOpen'=>$config['open'],'role'=>'login','setup'=>false]);
@@ -2395,9 +2525,8 @@ if (isset($_GET['api'])) {
                     unset($attempts[$key]);
                     $state['loginAttempts'] = $attempts;
                 }
-                session_regenerate_id(true);
-                $_SESSION['owner'] = hash('sha256', $state['password']);
-                unset($_SESSION['invite']);
+                forgetRememberedDevice();
+                signInOwner($state['password']);
                 $role = 'owner';
                 $scope = '';
                 $canEdit = true;
@@ -2410,11 +2539,28 @@ if (isset($_GET['api'])) {
                     [$role,$scope,$canEdit] = role($state);
                 }
             } elseif (!$account && $action === 'logout' && $method === 'POST') {
+                forgetRememberedDevice();
                 unset($_SESSION['owner'], $_SESSION['invite']);
                 session_regenerate_id(true);
                 return ['role'=>'login','setup'=>false];
             } elseif ($role === 'login') {
                 return ['failure'=>['code'=>'auth_required','error'=>'Войдите в приложение.'], 'status'=>401];
+            } elseif ($method === 'POST' && $action === 'rememberDevice') {
+                if ($role !== 'owner') {
+                    return ['failure'=>['code'=>'forbidden','error'=>'Раздел доступен владельцу.'], 'status'=>403];
+                }
+                requireInput(is_bool($input['enabled'] ?? null), 'Проверьте длину и формат полей.');
+                if ($input['enabled']) {
+                    rememberDevice($account['id'] ?? 'owner', $account['password'] ?? $state['password']);
+                } else {
+                    forgetRememberedDevice();
+                    // Keep a regular browser session when the user turns off a remembered sign-in.
+                    if ($account) {
+                        signInAccount($account);
+                    } else {
+                        signInOwner($state['password']);
+                    }
+                }
             } elseif ($method === 'POST' && !$accountAuth) {
                 if (!$canEdit) {
                     return ['failure'=>['code'=>'forbidden','error'=>'Доступ по ссылке разрешён только для просмотра.'], 'status'=>403];
@@ -2436,8 +2582,8 @@ if (isset($_GET['api'])) {
                     requireInput(preg_match('/^.{10,}$/usD', $password) === 1, 'Пароль должен содержать минимум 10 символов.');
                     $state['password'] = password_hash($password, PASSWORD_DEFAULT);
                     $state['loginAttempts'] = [];
-                    session_regenerate_id(true);
-                    $_SESSION['owner'] = hash('sha256', $state['password']);
+                    forgetRememberedDevice();
+                    signInOwner($state['password']);
                 } else {
                     if ($share && $action === 'transaction') {
                         $category = field($input, 'category', 100, 'other');
@@ -2470,6 +2616,9 @@ if (isset($_GET['api'])) {
                 requireInput($row && $row['receipt'] && ($role === 'owner' || ($row['wallet'] === $scope && $row['type'] !== 'transfer')),
                     'Фото чека недоступно.');
                 return ['receipt'=>$row['receipt']];
+            }
+            if ($role === 'owner') {
+                $extra['remembered'] = remembersAccount($account['id'] ?? 'owner', $account['password'] ?? $state['password']);
             }
             return compact('role','scope','canEdit') + $extra + ['data'=>publicState($state, $role, $scope, (bool)$account), 'today'=>date('Y-m-d'), 'ocr'=>$canEdit && ocrPath() !== ''];
         }, $path);
@@ -7570,6 +7719,7 @@ const upstreamIcons = {
   "swap": "<path d=\"M4.4 8.2h14.4M15.2 4.6l3.6 3.6-3.6 3.6M19.6 15.8H5.2M8.8 12.2l-3.6 3.6 3.6 3.6\" />"
 };
 const language = document.documentElement.lang;
+const rememberAvailable = <?= rememberCookiePath() !== null ? 'true' : 'false' ?>;
 const russian = {
   "Lime": "Лайм",
   "Blue": "Голубой",
@@ -7728,6 +7878,11 @@ const russian = {
   "Appearance and currency": "Внешний вид и валюта",
   "Theme, accent, and exchange rates": "Тема, цвет и курсы",
   "Change password": "Изменить пароль",
+  "Keep me signed in": "Запомнить вход",
+  "On for this browser": "Включено для этого браузера",
+  "Off for this browser": "Выключено для этого браузера",
+  "Keep me signed in on this device for 30 days": "Запоминать вход на этом устройстве 30 дней",
+  "Signing out clears the remembered sign-in.": "Выход из аккаунта сбрасывает запомненный вход.",
   "Categories": "Категории",
   "Names, colours, and icons": "Названия, цвета и значки",
   "Scheduled transactions": "Запланированные операции",
@@ -8129,6 +8284,11 @@ const latvian = {
   "Appearance and currency": "Izskats un valūta",
   "Theme, accent, and exchange rates": "Tēma, akcenta krāsa un valūtu kursi",
   "Change password": "Mainīt paroli",
+  "Keep me signed in": "Saglabāt pierakstīšanos",
+  "On for this browser": "Ieslēgts šajā pārlūkā",
+  "Off for this browser": "Izslēgts šajā pārlūkā",
+  "Keep me signed in on this device for 30 days": "Saglabāt pierakstīšanos šajā ierīcē 30 dienas",
+  "Signing out clears the remembered sign-in.": "Izrakstoties saglabātā pierakstīšanās tiek dzēsta.",
   "Categories": "Kategorijas",
   "Names, colours, and icons": "Nosaukumi, krāsas un ikonas",
   "Scheduled transactions": "Plānotie darījumi",
@@ -9453,6 +9613,7 @@ function settingsRows(query='') {
       ...(session.administration?[['shield','violet',t('Accounts'),t('Registration and account management'),'go','settings/accounts']]:[]),
       ['download','teal',t('Data'),t('Import, export, and backup'),'go','settings/data'],
       ['shield','sky',t('Change password'),'','passwordForm'],
+      ...(rememberAvailable?[['shield','teal',t('Keep me signed in'),t(session.remembered?'On for this browser':'Off for this browser'),'rememberForm']]:[]),
       ['download','brand',t('Install app'),t('Add Money Manager to your home screen'),'installApp'],
       signOut,
     ]],
@@ -9843,7 +10004,7 @@ function budgetForm(id) {
     + budgetPicker('wallets',t("Wallets"),walletChoices(true),b?.wallets || (b?.wallet?[b.wallet]:[]))
     + budgetPicker('categories',t("Expense categories"),catChoices('expense'),b?.categories || (b?.category?[b.category]:[]))
     + `<div class="mm-grid2">${fLabel(t("Limit"),amountField('limit',b?decimal(b.limit,b.currency):''))}${fLabel(t("Period"),choose('period',choices(periods).filter(x=>x.id!=='once'),b?.period || 'monthly'))}</div>`
-    + `<div data-budget-start>${fLabel(t("Recurrence start date"),textField('start',b?.start||'','type="date" min="1900-01-01" max="2099-12-31"'))}</div>`
+    + `<div data-budget-start>${fLabel(t("Recurrence start date"),dateControl('start',b?.start||''))}</div>`
     + `<div class="mm-grid2" data-budget-dates>${fLabel(t("Start"),dateField('from',b?.from||today))}${fLabel(t("End"),dateField('until',b?.until||shift(monthShift(today,1),-1)))}</div>`,
     t("Save"),id?btn(t("Delete"),'deleteBudgetForm',id,'danger'):'');
   updateBudget(dialog.querySelector('form'));
@@ -10174,6 +10335,9 @@ const handlers={
   passwordForm:()=>form(t("Change password"),'password','',
     fLabel(t("Current password"),textField('current','','type="password" maxlength="72" autocomplete="current-password" required'))
     + fLabel(t("New password"),textField('password','','type="password" minlength="10" maxlength="72" autocomplete="new-password" required'))),
+  rememberForm:()=>form(t('Keep me signed in'),'rememberDevice','',
+    check('enabled',t('Keep me signed in on this device for 30 days'),session.remembered)
+    + `<p class="mm-hint">${t('Signing out clears the remembered sign-in.')}</p>`),
 
   close:()=>dialog.close(),
   txType:id=>{txType=id;render();},
@@ -10529,6 +10693,7 @@ document.addEventListener('submit',async event=>{
     if (action==='categoryOrder') payload.order=[...categoryOrder];
     if (action==='invite'||action==='inviteAccess') payload.readOnly=el.elements.readOnly.checked;
     if (action==='siteSettings') payload.open=el.elements.open.checked;
+    if (action==='rememberDevice') payload.enabled=el.elements.enabled.checked;
     if (action==='reportPreferences') payload.reportCards=new FormData(el).getAll('reportCards');
     if (action==='bulk') {
       payload.ids=Array.from(selected);
@@ -10635,7 +10800,7 @@ async function loadCurrentSession() {
   try {
     const next=await call('state');
     if (previous!==session || !canRefreshSession()) return false;
-    if (next.data?.version !== S.version || next.today !== today || next.role !== session.role
+    if (next.data?.version !== S.version || next.today !== today || next.role !== session.role || next.remembered !== session.remembered
           || next.canEdit !== session.canEdit || next.account?.username !== session.account?.username
           || JSON.stringify(next.shared) !== JSON.stringify(session.shared)
           || JSON.stringify(next.administration) !== JSON.stringify(session.administration)) {

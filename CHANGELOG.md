@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2.3 · 2026-12-04
+
+- Added an opt-in, 30-day remembered sign-in for each browser through Settings on HTTPS.
+- Fixed the recurrence start date field overflowing the budget form on narrow screens.
+
 ## v1.2.2 · 2026-12-04
 
 - Settings shows the installed version and links to its release notes.

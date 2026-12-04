@@ -34,6 +34,7 @@ Mobile screens shown with demo data. Click any screenshot to open the full-size 
 - Review spending and income by category, wallet, and period. The phone-first interface has illustrated pickers, a weekly calendar, and light and dark themes.
 - Share a wallet through a revocable guest link. Import and export CSV, and download or restore a full JSON backup.
 - In multi-account mode, anyone can create a personal account. A wallet shared with that account appears under **Wallets → Shared with you**.
+- Enable **Settings → Keep me signed in** to remember a sign-in on your browser for 30 days over HTTPS. Signing out clears it.
 - Use the app in English by default. Switch to Latvian or Russian on the sign-in screen or under Settings. The browser remembers your choice.
 
 Bank statements can be imported from CSV with column mapping and duplicate detection for repeat imports. Receipt text recognition is optional.
