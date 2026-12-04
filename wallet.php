@@ -680,6 +680,7 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
+const APP_RELEASE = 'v1.2.2';
 const APP_ICON_VERSION = 2;
 const APP_LANGUAGES = ['en','ru','lv'];
 const REPORT_CARDS = ['summary','comparison','cashFlow','balance','heatmap','labels','categories'];
@@ -7428,6 +7429,7 @@ button.mm-stat-line:active { background:var(--surface-2); }
 .mm-grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .mm-form .mm-actions > .btn { flex:1; }
 dialog.mm-sheet { position:fixed; inset:auto 0 0; margin:0 auto; width:100%; max-width:560px; max-height:min(90dvh,calc(100dvh - var(--sat) - 8px)); border:none; color:var(--label); padding-inline:var(--pad); }
+dialog.mm-sheet:not(.mm-sheet-scrolled) { touch-action:pan-x pan-down pinch-zoom; }
 dialog.mm-sheet::backdrop { background:rgba(0,0,0,.5); backdrop-filter:blur(2px); }
 html:has(dialog[open]) { overflow:hidden; }
 dialog.mm-sheet { padding-top:0; }
@@ -7451,6 +7453,9 @@ dialog.mm-sheet { padding-top:0; }
 .mm-language a { display:inline-flex; align-items:center; min-height:40px; padding:4px 11px; border-radius:var(--r); color:var(--label); background:var(--surface); }
 .mm-language a[aria-current] { color:var(--acc-ink); background:color-mix(in srgb,var(--acc) 13%,var(--surface)); }
 .mm-source { display:block; margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); width:fit-content; }
+.mm-release { margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); }
+.mm-release a { color:inherit; text-decoration:underline; text-underline-offset:3px; }
+.mm-release + .mm-source { margin-top:6px; }
 #mm-pull-status { position:fixed; z-index:69; inset:calc(var(--sat) + 10px) 12px auto; width:fit-content; max-width:calc(100% - 24px);
   margin-inline:auto; padding:8px 14px; border:var(--hair) solid var(--sep); border-radius:999px; background:var(--surface-2);
   color:var(--label); font-size:var(--fs-footnote); text-align:center; box-shadow:0 4px 16px #0005; pointer-events:none; }
@@ -7465,8 +7470,8 @@ dialog.mm-sheet { padding-top:0; }
 <body class="no-tabbar">
 <main id="app"><div class="page"><header class="hdr"><div><h1>Money Manager</h1><p class="sub" role="status"> <?= message('Загрузка…') ?></p></div></header></div></main>
 <nav id="tabbar" aria-label="<?= message('Основная навигация') ?>" hidden></nav>
-<dialog class="sheet mm-sheet" id="mm-dialog" aria-labelledby="mm-dialog-title"></dialog>
-<dialog class="sheet mm-sheet mm-picker-sheet kb-lift" id="mm-picker-dialog" aria-labelledby="mm-picker-title"></dialog>
+<dialog class="sheet mm-sheet" id="mm-dialog" aria-labelledby="mm-dialog-title" closedby="closerequest"></dialog>
+<dialog class="sheet mm-sheet mm-picker-sheet kb-lift" id="mm-picker-dialog" aria-labelledby="mm-picker-title" closedby="closerequest"></dialog>
 <div id="mm-pull-status" aria-hidden="true" hidden></div>
 <div id="mm-toast" role="status" hidden></div>
 <script type="module">
@@ -7717,6 +7722,9 @@ const russian = {
   "Paused": "На паузе",
   "Completed": "Выполнено",
   "No scheduled payments yet.": "Запланированных платежей пока нет.",
+  "No upcoming payments.": "Предстоящих платежей нет.",
+  "Back to Budgets": "Назад к бюджетам",
+  "App version": "Версия приложения",
   "Appearance and currency": "Внешний вид и валюта",
   "Theme, accent, and exchange rates": "Тема, цвет и курсы",
   "Change password": "Изменить пароль",
@@ -8115,6 +8123,9 @@ const latvian = {
   "Paused": "Apturēts",
   "Completed": "Pabeigts",
   "No scheduled payments yet.": "Vēl nav plānoto maksājumu.",
+  "No upcoming payments.": "Nav gaidāmu maksājumu.",
+  "Back to Budgets": "Atpakaļ uz budžetiem",
+  "App version": "Lietotnes versija",
   "Appearance and currency": "Izskats un valūta",
   "Theme, accent, and exchange rates": "Tēma, akcenta krāsa un valūtu kursi",
   "Change password": "Mainīt paroli",
@@ -8452,7 +8463,6 @@ let selected = new Set();
 let transientHidden;
 let toastTimer;
 let submitter;
-let gesture;
 let requestBusy = false;
 const userTheme = matchMedia('(prefers-color-scheme:light)');
 const standaloneMode=matchMedia('(display-mode: standalone)');
@@ -9044,7 +9054,7 @@ function budgetCard(id,b) {
 function budgetPage() {
   return pageHead(t("Budgets"),t("Spending limits"),owner()?iconButton('plus',t("New budget"),'budgetEdit'):'')
     + (rowList('budgets').length ? rowList('budgets').map(([id,b])=>budgetCard(id,b)).join('') : empty(t("No budgets yet.")))
-    + (owner()?section(t("Scheduled"),btn(t("Open"),'go','settings/plans','ghost sm')):'');
+    + (owner()?budgetPlans():'');
 }
 const DAY_MS=86400000;
 const reportCards=[
@@ -9394,12 +9404,34 @@ function walletDetails(id) {
     + (invites.length ? block(invites.map(([key,i])=>row(i.readOnly?'eye':'link',i.readOnly?'sky':'teal',
       i.name,inviteAccessLabel(i.readOnly),'inviteAccessForm',key))) : empty(t("Only the owner has access.")));
 }
+function scheduledPayments() {
+  return rowList('schedules').sort(([,a],[,b])=>Number(!a.next||a.paused)-Number(!b.next||b.paused)
+    || a.next.localeCompare(b.next));
+}
+function scheduledRows(plans) {
+  return block(plans.map(([id,{entry,next,period,paused}])=>{
+    const category=S.categories[entry.category];
+    const when=paused?t('Paused'):next?human(next,{day:'numeric',month:'short',year:'numeric'}):t('Completed');
+    const currency=S.wallets[entry.wallet]?.currency;
+    return row(entry.type==='transfer'?'swap':category?.icon||'clock',category?.color||'sky',nameOf(entry),
+      [when,periods[period],currentWallet(entry.wallet)].join(' · '),'scheduleEdit',id,
+      currency?pill(entry.type==='income'?'mm-income':'',money(entry.amount,currency)):'');
+  }));
+}
+function budgetPlans() {
+  const plans=scheduledPayments();
+  const upcoming=plans.filter(([,rule])=>rule.next&&!rule.paused).slice(0,5);
+  const actions=`<div class="mm-actions">${plans.length?btn(t('All'),'go','settings/plans','ghost sm'):''}
+    ${iconButton('plus',t('New scheduled payment'),'scheduleEdit')}</div>`;
+  return section(t('Scheduled'),actions)+(upcoming.length?scheduledRows(upcoming)
+    :empty(t(plans.length?'No upcoming payments.':'No scheduled payments yet.')));
+}
 function plansPage() {
-  const plans=rowList('schedules').sort(([,a],[,b])=>a.next.localeCompare(b.next));
-  return pageHead(t("Scheduled"),t("Upcoming and recurring payments"),iconButton('back',t("Back to Settings"),'go','settings')+iconButton('plus',t("New scheduled payment"),'scheduleEdit'))
-    + (plans.length ? block(plans.map(([id,r])=>row('clock',r.paused?'sky':'brand',nameOf(r.entry),
-      (r.paused?t("Paused"):r.next?human(r.next,{day:'numeric',month:'short',year:'numeric'}):t("Completed"))+' · '+periods[r.period], 'scheduleEdit',id,
-      pill('',money(r.entry.amount,S.wallets[r.entry.wallet].currency))))) : empty(t("No scheduled payments yet.")));
+  const plans=scheduledPayments();
+  const fromBudgets=routeTrail().at(-2)==='budgets';
+  const back=iconButton('back',t(fromBudgets?'Back to Budgets':'Back to Settings'),'go',fromBudgets?'budgets':'settings');
+  return pageHead(t('Scheduled'),t('Upcoming and recurring payments'),back+iconButton('plus',t('New scheduled payment'),'scheduleEdit'))
+    + (plans.length?scheduledRows(plans):empty(t('No scheduled payments yet.')));
 }
 function settingsRows(query='') {
   const signOut=['shield','red',t('Sign out'),'','logout'];
@@ -9433,8 +9465,9 @@ function settingsRows(query='') {
 }
 function settingsPage() {
   const search=owner()?`<label class="mm-settings-search">${icon('search')}<input class="field" id="mm-settings-search" type="search" aria-label="${t('Search settings')}" placeholder="${t('Search settings')}"></label>`:'';
+  const release=`<p class="mm-release">${t('App version')} · <a href="https://github.com/renat2985/money-manager/releases/tag/<?= APP_RELEASE ?>" target="_blank" rel="noopener"><?= APP_RELEASE ?></a></p>`;
   return pageHead(t('Settings'),owner()?(session.account?.name||appName()):t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
-    +search+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+sourceLink();
+    +search+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+release+sourceLink();
 }
 function accountsPage() {
   const {open,count,accounts}=session.administration;
@@ -9579,6 +9612,18 @@ function route() {
   const hash=location.hash.slice(1);
   return hash.startsWith('invite=')?'':hash;
 }
+function routeTrail() {
+  const trail=history.state?.walletTrail;
+  return Array.isArray(trail) && trail.at(-1)===route()?trail:[route()];
+}
+function writeRoute(trail,{replace=false,motion='PUSH'}={}) {
+  const value=trail.at(-1);
+  const url=value?'#'+value:location.pathname+location.search;
+  const state={walletTrail:trail};
+  if (replace) history.replaceState(state,'',url);
+  else history.pushState(state,'',url);
+  render(motion);
+}
 function render(navigation='PUSH') {
   if (!S.settings) {
     exitSelection();
@@ -9609,10 +9654,27 @@ function render(navigation='PUSH') {
       :navItem('operations','list',t('Transactions')))
     + navItem('stats','chart',t("Statistics"))+navItem('wallets','wallet',t("Wallets"));
 }
-function go(value) {
+let tabDestination;
+function go(value,{tab=false}={}) {
+  if (tabDestination!==undefined) {
+    if (tab) tabDestination=value;
+    return;
+  }
   if (route()===value) { window.scrollTo(0,0); render(); return; }
-  history.pushState({route:value},'',value?'#'+value:location.pathname+location.search);
-  render();
+  const trail=routeTrail();
+  if (tab) {
+    // The bottom tabs share one history entry. Only screens opened from it add depth.
+    if (trail.length===1) writeRoute([value],{replace:true});
+    else {
+      tabDestination=value;
+      history.go(1-trail.length);
+    }
+    return;
+  }
+  const ancestor=trail.lastIndexOf(value);
+  if (ancestor>=0) history.go(ancestor-trail.length+1);
+  else if (!value || route().startsWith(value+'/')) writeRoute([...trail.slice(0,-1),value],{replace:true,motion:'POP'});
+  else writeRoute([...trail,value]);
 }
 function refreshTx() {
   const list=document.querySelector('#mm-operations');
@@ -10076,7 +10138,7 @@ const handlers={
     const {path}=await call('storage');
     showDialog(t('Storage location'),`<div class="mm-form"><code class="mm-storage-path">${esc(path)}</code></div>`);
   },
-  go:id=>{if(id==='operations')resetFilters();go(id);},
+  go:(id,button)=>{if(id==='operations')resetFilters();go(id,{tab:nav.contains(button)});},
   week:id=>{weekOffset+=Number(id);day=weekOffset===0?today:shift(monday(today),weekOffset*7);render();},
   day:id=>{day=id;render();},
   dayList:id=>{resetFilters();txFrom=txTo=id;go('operations');},
@@ -10233,65 +10295,142 @@ dialog.addEventListener('pointerdown',event=>{
     handle.setPointerCapture(event.pointerId);
     categoryDrag={handle,rows,rects,from,to:from,id:event.pointerId,y:event.clientY,scroll:dialog.scrollTop};
     item.classList.add('mm-sort-dragging');
-    return;
   }
-  if (requestBusy || !event.target.closest('.mm-sheet-handle') || event.button!==0) return;
-  event.preventDefault();
-  dialog.setPointerCapture(event.pointerId);
-  gesture={id:event.pointerId,start:event.clientY,last:event.clientY,time:performance.now(),vy:0,delta:0};
-  dialog.style.transition='none';
 });
 dialog.addEventListener('pointermove',event=>{
   const drag=categoryDrag;
-  if (drag && drag.id===event.pointerId) {
-    const bounds=dialog.getBoundingClientRect();
-    if (event.clientY<bounds.top+46) dialog.scrollTop-=10;
-    if (event.clientY>bounds.bottom-46) dialog.scrollTop+=10;
-    const dy=event.clientY-drag.y+dialog.scrollTop-drag.scroll;
-    const held=drag.rects[drag.from];
-    const midpoint=held.top+held.height/2+dy;
-    drag.to=drag.rects.reduce((n,r,i)=>n+(i!==drag.from&&r.top+r.height/2<midpoint?1:0),0);
-    drag.rows.forEach((row,i)=>{
-      const offset=i===drag.from?dy
-        : drag.from<i&&i<=drag.to?-held.height
-        : drag.to<=i&&i<drag.from?held.height:0;
-      row.style.transform='translateY('+offset+'px)';
-    });
-    return;
-  }
-  if (!gesture || event.pointerId!==gesture.id) return;
-  const now=performance.now();
-  if (now>gesture.time) gesture.vy=(event.clientY-gesture.last)/(now-gesture.time);
-  gesture.time=now;
-  gesture.last=event.clientY;
-  gesture.delta=Math.max(0,event.clientY-gesture.start);
-  dialog.style.transform='translateY('+gesture.delta+'px)';
+  if (!drag || drag.id!==event.pointerId) return;
+  const bounds=dialog.getBoundingClientRect();
+  if (event.clientY<bounds.top+46) dialog.scrollTop-=10;
+  if (event.clientY>bounds.bottom-46) dialog.scrollTop+=10;
+  const dy=event.clientY-drag.y+dialog.scrollTop-drag.scroll;
+  const held=drag.rects[drag.from];
+  const midpoint=held.top+held.height/2+dy;
+  drag.to=drag.rects.reduce((n,r,i)=>n+(i!==drag.from&&r.top+r.height/2<midpoint?1:0),0);
+  drag.rows.forEach((row,i)=>{
+    const offset=i===drag.from?dy
+      : drag.from<i&&i<=drag.to?-held.height
+      : drag.to<=i&&i<drag.from?held.height:0;
+    row.style.transform='translateY('+offset+'px)';
+  });
 });
-function finishGesture(event) {
+function finishCategoryDrag(event) {
   const drag=categoryDrag;
-  if (drag && drag.id===event.pointerId) {
-    categoryDrag=undefined;
-    drag.rows.forEach(row=>{row.style.transform='';row.classList.remove('mm-sort-dragging');});
-    if (event.type==='pointerup') moveCategory(categoryOrder[drag.from],drag.to);
-    return;
-  }
-  if (!gesture || event.pointerId!==gesture.id) return;
-  const vy=performance.now()-gesture.time>80?0:gesture.vy;
-  const close=event.type==='pointerup'&&dismissesOnRelease({delta:gesture.delta,vy,height:dialog.offsetHeight});
-  gesture=null;
-  dialog.style.transition='transform .2s';
-  dialog.style.transform=close?'translateY(110%)':'';
-  if (close) setTimeout(()=>{if(dialog.open)dialog.close();},180);
-}
-dialog.addEventListener('pointerup',finishGesture);
-dialog.addEventListener('pointercancel',finishGesture);
-dialog.addEventListener('close',()=>{
-  gesture=null;
+  if (!drag || drag.id!==event.pointerId) return;
   categoryDrag=undefined;
-  dialog.style.removeProperty('transform');
-  dialog.style.removeProperty('transition');
+  drag.rows.forEach(row=>{row.style.transform='';row.classList.remove('mm-sort-dragging');});
+  if (event.type==='pointerup') moveCategory(categoryOrder[drag.from],drag.to);
+}
+dialog.addEventListener('pointerup',finishCategoryDrag);
+dialog.addEventListener('pointercancel',finishCategoryDrag);
+dialog.addEventListener('close',()=>{
+  categoryDrag=undefined;
   if (submitter?.isConnected) submitter.focus({preventScroll:true});
 });
+function enableSheetSwipe(sheet) {
+  let drag, dismissTimer;
+  let blockClick=false;
+  const noDrag='input, textarea, select, [contenteditable], [data-sort-handle]';
+
+  function begin(target,point,id,kind) {
+    if (dismissTimer) return;
+    drag=undefined;
+    blockClick=false;
+    if (requestBusy || target.closest(noDrag) || scrolledAboveTop(target,sheet)) return;
+    const {clientX:x,clientY:y}=point;
+    const bounds=sheet.getBoundingClientRect();
+    if (x<bounds.left || x>bounds.right || y<bounds.top || y>bounds.bottom) return;
+    drag={id,kind,x,y,lastY:y,time:performance.now(),vy:0,delta:0,locked:false};
+  }
+  function move(event,point) {
+    const dy=point.clientY-drag.y;
+    if (!drag.locked) {
+      const dx=Math.abs(point.clientX-drag.x);
+      if (dx<10 && Math.abs(dy)<10) return;
+      if (dy<=dx*1.2 || scrolledAboveTop(event.target,sheet)) {
+        drag=undefined;
+        return;
+      }
+      drag.locked=true;
+      blockClick=true;
+      if (drag.kind==='mouse') sheet.setPointerCapture(drag.id);
+      sheet.style.transition='none';
+    }
+    if (event.cancelable) event.preventDefault();
+    const now=performance.now();
+    if (now>drag.time) drag.vy=(point.clientY-drag.lastY)/(now-drag.time);
+    drag.time=now;
+    drag.lastY=point.clientY;
+    drag.delta=Math.max(0,dy);
+    sheet.style.transform=`translateY(${drag.delta}px)`;
+  }
+  function finish(released) {
+    const motion=drag;
+    drag=undefined;
+    if (!motion?.locked) return;
+    const vy=performance.now()-motion.time>80?0:motion.vy;
+    const dismiss=released && !requestBusy && dismissesOnRelease({delta:motion.delta,vy,height:sheet.offsetHeight});
+    const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+    sheet.style.transition=reduced?'none':'transform .2s';
+    sheet.style.transform=dismiss&&!reduced?'translateY(110%)':'';
+    if (dismiss) {
+      if (reduced) sheet.close();
+      else dismissTimer=setTimeout(()=>{
+        dismissTimer=undefined;
+        if (sheet.open && !requestBusy) sheet.close();
+        else sheet.style.removeProperty('transform');
+      },180);
+    }
+  }
+  sheet.addEventListener('touchstart',event=>{
+    if (event.touches.length!==1) return finish(false);
+    const touch=event.touches[0];
+    begin(event.target,touch,touch.identifier,'touch');
+  },{passive:true});
+  sheet.addEventListener('touchmove',event=>{
+    if (drag?.kind!=='touch') return;
+    const touch=event.touches[0];
+    if (event.touches.length!==1 || touch.identifier!==drag.id) return finish(false);
+    move(event,touch);
+  },{passive:false});
+  sheet.addEventListener('touchend',event=>{
+    if (drag?.kind==='touch' && Array.from(event.changedTouches).some(touch=>touch.identifier===drag.id)) finish(true);
+  });
+  sheet.addEventListener('touchcancel',()=>{if (drag?.kind==='touch') finish(false);});
+  sheet.addEventListener('pointerdown',event=>{
+    if (event.pointerType==='mouse' && event.button===0) begin(event.target,event,event.pointerId,'mouse');
+  });
+  sheet.addEventListener('pointermove',event=>{
+    if (drag?.kind==='mouse' && drag.id===event.pointerId) {
+      if (event.buttons&1) move(event,event);
+      else finish(false);
+    }
+  });
+  const endMouse=event=>{
+    if (drag?.kind==='mouse' && drag.id===event.pointerId) finish(event.type==='pointerup');
+  };
+  sheet.addEventListener('pointerup',endMouse);
+  sheet.addEventListener('pointercancel',endMouse);
+  sheet.addEventListener('lostpointercapture',endMouse);
+  sheet.addEventListener('scroll',()=>sheet.classList.toggle('mm-sheet-scrolled',sheet.scrollTop>0),{passive:true});
+  sheet.addEventListener('click',event=>{
+    if (!blockClick || !event.detail) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    blockClick=false;
+  },true);
+  sheet.addEventListener('cancel',event=>{if (requestBusy) event.preventDefault();});
+  sheet.addEventListener('close',()=>{
+    drag=undefined;
+    clearTimeout(dismissTimer);
+    dismissTimer=undefined;
+    sheet.classList.remove('mm-sheet-scrolled');
+    sheet.style.removeProperty('transform');
+    sheet.style.removeProperty('transition');
+  });
+}
+enableSheetSwipe(dialog);
+enableSheetSwipe(pickerDialog);
 dialog.addEventListener('keydown',event=>{
   const handle=event.target.closest('[data-sort-handle]');
   if (!handle || !['ArrowUp','ArrowDown'].includes(event.key)) return;
@@ -10348,7 +10487,12 @@ document.addEventListener('change',async event=>{
 window.addEventListener('popstate',()=>{
   if (pickerDialog.open) pickerDialog.close();
   if (dialog.open) dialog.close();
-  render('POP');
+  if (tabDestination===undefined) render('POP');
+  else {
+    const destination=tabDestination;
+    tabDestination=undefined;
+    writeRoute([destination],{replace:true,motion:'POP'});
+  }
 });
 document.addEventListener('submit',async event=>{
   const el=event.target;

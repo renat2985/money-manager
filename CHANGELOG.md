@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.2 · 2026-12-04
+
+- Settings shows the installed version and links to its release notes.
+- Swipe down from the content of a sheet when it is scrolled to the top to dismiss it.
+- Switching between bottom tabs reuses one history entry so Back can leave from any tab.
+- Budgets shows the next five scheduled payments with their dates, amounts, and wallets.
+
 ## v1.2.1 · 2026-12-03
 
 - Added 20 category icons, including subscriptions, utilities, pets, education, public transport, and savings.
