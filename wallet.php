@@ -680,7 +680,7 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
-const APP_RELEASE = 'v1.2.3';
+const APP_RELEASE = 'v1.2.4';
 const APP_ICON_VERSION = 2;
 const REMEMBER_LIFETIME = 30 * 86400;
 const APP_LANGUAGES = ['en','ru','lv'];
@@ -7432,6 +7432,9 @@ button.wl-summary{width:100%;padding:0 0 10px;text-align:start;border-radius:var
 .mm-tx-item .mm-label-chips { padding:0 12px 9px; }
 .mm-label-chip { max-width:100%; min-height:32px; border-radius:999px; padding:4px 11px; background:var(--acc-soft); color:var(--acc-ink); font-size:var(--fs-footnote); text-align:start; overflow-wrap:anywhere; }
 .mm-label-chip:active { background:var(--acc-line); }
+.mm-entry-labels .mm-label-chip { display:inline-flex; align-items:center; gap:6px; }
+.mm-entry-label-suggestions .mm-label-chip[aria-pressed=false] { background:var(--surface-2); color:var(--label); }
+.mm-entry-label-status:empty { display:none; }
 .mm-read-note { white-space:pre-wrap; overflow-wrap:anywhere; }
 button.mm-row:active { background:var(--surface-2); }
 .mm-row .mm-amount { margin-inline-start:auto; font-size:var(--fs-subhead); font-weight:600; max-width:44%; text-align:end; overflow-wrap:anywhere; }
@@ -7927,6 +7930,10 @@ const russian = {
   "For example, groceries": "Например, супермаркет",
   "Labels": "Метки",
   "family, holiday": "семья, отпуск",
+  "Selected labels": "Выбранные метки",
+  "Saved labels": "Сохранённые метки",
+  "Remove {label} from this entry": "Снять метку {label}",
+  "The label list is too long.": "Список меток слишком длинный.",
   "Note": "Заметка",
   "Repeat": "Повторение",
   "Remove attached photo": "Удалить прикреплённое фото",
@@ -8333,6 +8340,10 @@ const latvian = {
   "For example, groceries": "Piemēram, pārtikas pirkums",
   "Labels": "Atzīmes",
   "family, holiday": "ģimene, atvaļinājums",
+  "Selected labels": "Izvēlētās atzīmes",
+  "Saved labels": "Saglabātās atzīmes",
+  "Remove {label} from this entry": "Noņemt atzīmi {label} no šī darījuma",
+  "The label list is too long.": "Atzīmju saraksts ir pārāk garš.",
   "Note": "Piezīme",
   "Repeat": "Atkārtot",
   "Remove attached photo": "Noņemt pievienoto fotoattēlu",
@@ -9919,6 +9930,76 @@ function viewTransaction(id) {
     ${entry.note?`<p class="mm-read-note">${esc(entry.note)}</p>`:''}
     ${labelChips(entry.labels)}${receipt}</section>`);
 }
+function entryLabelField(value) {
+  return `<div class="mm-field-group mm-entry-labels">
+    <div class="mm-label-chips" role="group" aria-label="${esc(t('Selected labels'))}" data-entry-labels-selected hidden></div>
+    ${fLabel(t('Labels'),textField('labels',value,`maxlength="300" placeholder="${esc(t('family, holiday'))}"`))}
+    <div class="mm-label-chips mm-entry-label-suggestions" role="group" aria-label="${esc(t('Saved labels'))}" data-entry-labels-suggestions hidden></div>
+    <p class="mm-hint mm-entry-label-status" role="status"></p>
+  </div>`;
+}
+function bindEntryLabels(group) {
+  const field=group.querySelector('input[name=labels]');
+  const selected=group.querySelector('[data-entry-labels-selected]');
+  const suggestions=group.querySelector('[data-entry-labels-suggestions]');
+  const status=group.querySelector('.mm-entry-label-status');
+  const ranked=labelUsage(true).sort(([,a],[,b])=>b.transactions+b.schedules-a.transactions-a.schedules).map(([label])=>label);
+  const known=new Set(ranked);
+  const getParts=()=>field.value.split(',').map(label=>label.trim());
+  const searchText=label=>label.replace(/^#/,'').toLocaleLowerCase(locale);
+  let searching=false;
+  const hasDraft=parts=>searching&&!known.has(parts.at(-1));
+
+  function refresh() {
+    const parts=getParts();
+    const draft=hasDraft(parts)?parts.pop():'';
+    const attached=new Set(parts.filter(Boolean));
+    const query=searchText(draft);
+    const offers=(query?ranked.filter(label=>searchText(label).includes(query)):ranked).slice(0,8);
+    selected.innerHTML=[...attached].map(label=>{
+      const description=t('Remove {label} from this entry').replace('{label}',()=>labelText(label));
+      return `<button type="button" class="mm-label-chip" data-remove-entry-label="${esc(label)}"
+        aria-label="${esc(description)}"><span>${esc(labelText(label))}</span><span aria-hidden="true">×</span></button>`;
+    }).join('');
+    selected.hidden=!attached.size;
+    suggestions.innerHTML=offers.map(label=>`<button type="button" class="mm-label-chip" data-add-entry-label="${esc(label)}"
+      aria-pressed="${attached.has(label)}">${esc(labelText(label))}</button>`).join('');
+    suggestions.hidden=!offers.length;
+  }
+
+  field.addEventListener('input',()=>{searching=true;status.textContent='';refresh();});
+  group.addEventListener('focusout',event=>{
+    if (!searching||!event.relatedTarget||group.contains(event.relatedTarget)) return;
+    searching=false;
+    refresh();
+  });
+  group.addEventListener('click',event=>{
+    const button=event.target.closest('button[data-remove-entry-label],button[data-add-entry-label]');
+    if (!button||requestBusy) return;
+    const selectedLabel=button.dataset.removeEntryLabel;
+    const label=selectedLabel??button.dataset.addEntryLabel;
+    const parts=getParts();
+    const completing=selectedLabel===undefined&&hasDraft(parts)&&!!searchText(parts.at(-1));
+    const removing=selectedLabel!==undefined||(!completing&&parts.includes(label));
+    if (completing) parts.pop();
+    const next=removing?parts.filter(value=>value!==label).join(', ')
+      :[...new Set([...parts.filter(Boolean),label])].join(', ');
+    if (!removing&&new TextEncoder().encode(next).length>300) {
+      status.textContent=t('The label list is too long.');
+      return;
+    }
+    const position=[...selected.children].indexOf(button);
+    field.value=next;
+    if (selectedLabel===undefined) searching=false;
+    status.textContent='';
+    refresh();
+    const focus=selectedLabel!==undefined ? selected.children[position]||selected.lastElementChild
+      : [...suggestions.children].find(item=>item.dataset.addEntryLabel===label)
+        ||[...selected.children].find(item=>item.dataset.removeEntryLabel===label);
+    (focus||field).focus({preventScroll:true});
+  });
+  refresh();
+}
 function transactionForm(id='', preWallet='', planned=false) {
   if (!canEdit()) return viewTransaction(id);
   const rule=planned?S.schedules[id]:null;
@@ -9943,7 +10024,7 @@ function transactionForm(id='', preWallet='', planned=false) {
     + `<div data-box="category">${fLabel(t("Category"),choose('category',catChoices(type),row?.category || 'other'))}</div>`
     + `<div data-box="transfer" class="mm-grid2 mm-entry-pair">${fLabel(t("To wallet"),choose('to',eligible,row?.to || ''))}${fLabel(t("Amount received"),amountField('target',target))}</div>`
     + fLabel(t("Name"),textField('name',row?.name,`maxlength="100" placeholder="${t("For example, groceries")}"`))
-    + fLabel(t("Labels"),textField('labels',row?.labels.join(', ') ?? (!planned&&route()==='operations'?labelFilter:''),`maxlength="300" placeholder="${t("family, holiday")}"`))
+    + entryLabelField(row?.labels?.join(', ') ?? (!planned&&route()==='operations'?labelFilter:''))
     + fLabel(t("Note"),`<textarea class="field area" name="note" maxlength="720" rows="2">${esc(row?.note)}</textarea>`)
     + (planned ? fLabel(t("Repeat"),choose('period',choices(Object.fromEntries(obj(periods).filter(([p])=>p!=='custom'))),rule?.period||'monthly'))
       + (id?check('paused',t("Paused"),rule?.paused):'')
@@ -9951,7 +10032,9 @@ function transactionForm(id='', preWallet='', planned=false) {
         + (row?.hasReceipt?`<img class="mm-receipt" src="${esc(apiUrl('receipt',{id}))}" alt="${t("Attached receipt photo")}">${check('removeReceipt',t("Remove attached photo"),false)}`:''));
   form(planned?(id?t("Edit schedule"):t("New schedule")):(id?t("Edit transaction"):t("New transaction")),planned?'schedule':'transaction',id,body,t("Save"),
     id?btn(t("Delete"),planned?'deleteScheduleForm':'deleteTxForm',id,'danger'):'');
-  updateEntry(dialog.querySelector('form'),eligible);
+  const editor=dialog.querySelector('form');
+  updateEntry(editor,eligible);
+  bindEntryLabels(editor.querySelector('.mm-entry-labels'));
 }
 function updateEntry(formEl, eligible) {
   const {type,wallet,category,to,target}=formEl.elements;

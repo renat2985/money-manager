@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.2.4 · 2026-12-04
+
+- Transaction and scheduled payment forms suggest up to eight frequently used labels, search existing labels as you type, and keep selected labels visible for one-tap removal.
+
 ## v1.2.3 · 2026-12-04
 
 - Added an opt-in, 30-day remembered sign-in for each browser through Settings on HTTPS.
