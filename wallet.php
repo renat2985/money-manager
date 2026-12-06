@@ -680,7 +680,7 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
-const APP_RELEASE = 'v1.2.5';
+const APP_RELEASE = 'v1.3.0';
 const APP_ICON_VERSION = 2;
 const REMEMBER_LIFETIME = 30 * 86400;
 const APP_LANGUAGES = ['en','ru','lv'];
@@ -1385,7 +1385,7 @@ function publicState(array $state, string $role, string $scope, bool $accountMod
 {
     unset($state['password'], $state['loginAttempts'], $state['setupHash']);
     if ($role === 'guest') {
-        unset($state['settings']['appName']);
+        unset($state['settings']['appName'], $state['profileName']);
         if ($accountMode) {
             $state['categories'] = scopedCategories($state, $scope);
         }
@@ -1672,6 +1672,7 @@ function restore(array $incoming, array &$state): void
         ];
     }
     $next['password'] = $state['password'];
+    if (isset($state['profileName'])) $next['profileName'] = $state['profileName'];
     $next['version'] = $state['version'];
     $state = $next;
 }
@@ -1968,6 +1969,11 @@ function respond(array $body, int $status = 200): void
     exit;
 }
 
+function walletBuild(): string
+{
+    return hash_file('sha256', __FILE__) ?: '';
+}
+
 function accountDirectory(): string
 {
     return storagePath() . '.accounts';
@@ -2005,9 +2011,14 @@ function accountProfile(array $input): array
     $username = strtolower(field($input, 'username', 40));
     requireInput(preg_match('/^[a-z0-9][a-z0-9._-]{2,39}$/D', $username) === 1,
         'Используйте от 3 до 40 латинских букв, цифр, точек, дефисов или подчёркиваний для логина.');
+    return ['username'=>$username, 'name'=>accountDisplayName($input)];
+}
+
+function accountDisplayName(array $input): string
+{
     $name = field($input, 'displayName', 256);
     requireInput(preg_match('/^[^\p{Cc}]{1,64}$/uD', $name) === 1, 'Введите имя длиной до 64 символов.');
-    return compact('username','name');
+    return $name;
 }
 
 function openAccountSetting(array $input): bool
@@ -2203,6 +2214,19 @@ function updateAccountPassword(array $account, array $input): array
     return $account;
 }
 
+function updateAccountName(array $account, array $input): array
+{
+    $name = accountDisplayName($input);
+    return withAccountRegistry(function (array &$registry) use ($account, $name): array {
+        $id = $account['id'];
+        if (!accountEnabled($registry, $id) || $registry['accounts'][$id]['password'] !== $account['password']) {
+            throw new AccountUnavailable();
+        }
+        $registry['accounts'][$id]['name'] = $name;
+        return $registry['accounts'][$id];
+    });
+}
+
 function resetAccountPassword(array $administrator, string $id, array $input): void
 {
     verifyCurrentAccountPassword($administrator, $input);
@@ -2387,6 +2411,10 @@ function accountRequest(string $action, string $method, array $input, array $con
     if ($method === 'POST' && $action === 'password' && $workspace === '') {
         $account = updateAccountPassword($account, $input);
     }
+    if ($method === 'POST' && $action === 'profileName') {
+        if ($workspace !== '') respond(['code'=>'forbidden','error'=>'Действие доступно владельцу.'], 403);
+        $account = updateAccountName($account, $input);
+    }
     if ($method === 'POST' && $action === 'leaveShare') {
         withAccountRegistry(function (array &$registry) use ($workspace, $account): void {
             if (($registry['shares'][$workspace]['member_id'] ?? null) === $account['id']) {
@@ -2475,6 +2503,7 @@ if (isset($_GET['api'])) {
         }
         if ($method === 'GET' && ($_GET['api'] ?? '') === 'state') {
             header('X-MM-CSRF: ' . $csrf);
+            header('X-MM-Build: ' . walletBuild());
         }
         $action = $method === 'POST' ? field($input, 'action') : field($_GET, 'api');
         $config = accountConfiguration();
@@ -2494,7 +2523,7 @@ if (isset($_GET['api'])) {
             } else {
                 [$role,$scope,$canEdit] = $account ? ['owner','',true] : role($state);
             }
-            $accountAuth = $account && !$share && in_array($action, ['login','register','password','siteSettings','deleteAccount','resetAccountPassword'], true);
+            $accountAuth = $account && !$share && in_array($action, ['login','register','password','profileName','siteSettings','deleteAccount','resetAccountPassword'], true);
             $extra = [];
             if ($action === 'ocr' && $method === 'POST' && $canEdit && ocrPath() !== '') {
                 return ['ocrRequest'=>field($input, 'receipt', 450_000)];
@@ -2575,6 +2604,9 @@ if (isset($_GET['api'])) {
                     }
                     initializeAdministrator($state['password'], $input);
                     return ['reload'=>true];
+                } elseif ($action === 'profileName') {
+                    requireInput($role === 'owner', 'Действие доступно владельцу.');
+                    $state['profileName'] = accountDisplayName($input);
                 } elseif ($action === 'password') {
                     requireInput($role === 'owner' && password_verify(field($input, 'current', 72), $state['password']),
                         'Текущий пароль неверен.');
@@ -2677,6 +2709,7 @@ if (isset($_GET['api'])) {
 <meta name="apple-mobile-web-app-title" content="Money Manager">
 <meta name="theme-color" content="#000000">
 <meta name="csrf" content="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
+<meta name="wallet-build" content="<?= walletBuild() ?>">
 <link rel="icon" type="image/png" sizes="32x32" href="?app-icon=32&amp;v=<?= APP_ICON_VERSION ?>">
 <link rel="manifest" href="?manifest=1&amp;v=<?= APP_ICON_VERSION ?>">
 <link rel="apple-touch-icon" sizes="180x180" href="?app-icon=180&amp;v=<?= APP_ICON_VERSION ?>">
@@ -7498,6 +7531,11 @@ button.mm-row:active { background:var(--surface-2); }
 .mm-panel-option input:focus-visible + .mm-panel-switch { outline:2px solid var(--acc-ink); outline-offset:3px; }
 .mm-settings-search { display:flex; align-items:center; gap:8px; padding-inline:12px; border-radius:var(--r-card); background:var(--surface-2); color:var(--label-2); }
 .mm-settings-search .field { min-width:0; flex:1; padding-inline:0; background:transparent; }
+.mm-profile-card { display:flex; align-items:center; gap:12px; width:100%; min-height:76px; margin:12px 0 16px; padding:12px; text-align:start; cursor:pointer; }
+.mm-profile-card:is(:hover,:active) { background:var(--surface-2); }
+.mm-profile-avatar { display:grid; place-items:center; flex:0 0 50px; height:50px; border-radius:50%; color:var(--acc-ink); background:var(--acc-soft); font-weight:700; }
+.mm-profile-copy { display:grid; flex:1; min-width:0; gap:3px; }
+.mm-profile-copy > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mm-filter { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .mm-filter .mm-picker { flex:1; min-width:135px; }
 .mm-filter .mm-picker-trigger { background:var(--surface-2); }
@@ -7614,6 +7652,8 @@ dialog.mm-sheet { padding-top:0; }
   margin-inline:auto; padding:8px 14px; border:var(--hair) solid var(--sep); border-radius:999px; background:var(--surface-2);
   color:var(--label); font-size:var(--fs-footnote); text-align:center; box-shadow:0 4px 16px #0005; pointer-events:none; }
 #mm-toast { position:fixed; z-index:70; bottom:calc(95px + var(--sab)); inset-inline:16px; width:fit-content; max-width:min(500px,calc(100% - 32px)); margin:auto; padding:11px 15px; border-radius:var(--r); background:var(--surface-raised); color:var(--label); box-shadow:0 3px 20px #0006; }
+#app.mm-tab-swiping .mm-page { translate:var(--tab-swipe-offset) 0; animation:none; }
+@media (prefers-reduced-motion:reduce) { #app.mm-tab-swiping .mm-page { translate:none; } }
 @media (min-width:620px) { :root { --pad:20px; } #app { padding-top:calc(20px + var(--sat)); } }
 @media (max-width:375px) { .mm-donut{width:93px} .mm-donut-core{width:66px;height:66px} .mm-stats{gap:10px} }
 @media (max-width:355px) { .mm-snapshot{gap:8px} .mm-snapshot-art .mm-mini + .mm-mini{display:none} .mm-balance-head .mm-wallet-art{width:58px} .mm-wallet-art .mm-mini{right:16px} .mm-date{padding-inline:8px;gap:4px} }
@@ -7883,6 +7923,8 @@ const russian = {
   "Appearance and currency": "Внешний вид и валюта",
   "Theme, accent, and exchange rates": "Тема, цвет и курсы",
   "Change password": "Изменить пароль",
+  "Change name": "Изменить имя",
+  "Profile": "Профиль",
   "Keep me signed in": "Запомнить вход",
   "On for this browser": "Включено для этого браузера",
   "Off for this browser": "Выключено для этого браузера",
@@ -8133,6 +8175,7 @@ const russian = {
   "Release to refresh": "Отпустите для обновления",
   "Refreshing…": "Обновляем…",
   "Data refreshed.": "Данные обновлены.",
+  "Updating the app…": "Обновляем приложение…",
   "Could not refresh data. Please try again.": "Не удалось обновить данные. Попробуйте ещё раз."
 };
 const latvian = {
@@ -8293,6 +8336,8 @@ const latvian = {
   "Appearance and currency": "Izskats un valūta",
   "Theme, accent, and exchange rates": "Tēma, akcenta krāsa un valūtu kursi",
   "Change password": "Mainīt paroli",
+  "Change name": "Mainīt vārdu",
+  "Profile": "Profils",
   "Keep me signed in": "Saglabāt pierakstīšanos",
   "On for this browser": "Ieslēgts šajā pārlūkā",
   "Off for this browser": "Izslēgts šajā pārlūkā",
@@ -8543,6 +8588,7 @@ const latvian = {
   "Release to refresh": "Atlaidiet, lai atjauninātu",
   "Refreshing…": "Atjaunina…",
   "Data refreshed.": "Dati atjaunināti.",
+  "Updating the app…": "Atjaunina lietotni…",
   "Could not refresh data. Please try again.": "Neizdevās atjaunināt datus. Mēģiniet vēlreiz."
 };
 const translations = {ru:russian,lv:latvian}[language];
@@ -8553,6 +8599,7 @@ const nav = document.querySelector('#tabbar');
 const dialog = document.querySelector('#mm-dialog');
 const pickerDialog = document.querySelector('#mm-picker-dialog');
 let csrf = document.querySelector('meta[name=csrf]').content;
+const loadedBuild = document.querySelector('meta[name=wallet-build]').content;
 const scales = <?= jsonText(CURRENCIES) ?>;
 const colors = ['brand','sky','orange','violet','pink','red','teal','gold'];
 const colorNames = [t("Lime"),t("Blue"),t("Orange"),t("Purple"),t("Pink"),t("Red"),t("Teal"),t("Yellow")];
@@ -8777,7 +8824,7 @@ function workspaceUrl(id) {
   return url.href;
 }
 const call = async (path, body) => {
-  const response = await fetch(apiUrl(path), body===undefined ? {} : {
+  const response = await fetch(apiUrl(path), body===undefined ? {cache:'no-store'} : {
     method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
     body:JSON.stringify({...body,...(session.account?{accountKey:session.account.username}:{})})
   });
@@ -8785,8 +8832,11 @@ const call = async (path, body) => {
   try { result = await response.json(); }
   catch { throw new Error(t("The server returned an incomplete response (HTTP ") + response.status + ').'); }
   if (!response.ok) throw Object.assign(new Error(result.error || t("The request failed.")),{code:result.code});
-  const refreshed=path==='state'?response.headers.get('X-MM-CSRF'):'';
-  if (/^[a-f0-9]{48}$/.test(refreshed)) csrf=refreshed;
+  if (path==='state') {
+    const refreshed=response.headers.get('X-MM-CSRF');
+    if (/^[a-f0-9]{48}$/.test(refreshed)) csrf=refreshed;
+    result.appBuild=response.headers.get('X-MM-Build');
+  }
   return result;
 };
 function canRetryNewTransaction(payload,before,after) {
@@ -9612,7 +9662,9 @@ function settingsRows(query='') {
     ...(session.workspace?[row('back','sky',t('My account'),'','openShared'),row('link','orange',t('Remove from my account'),'','leaveShareForm')]:[]),
     row(...signOut),
   ]);
+  const term=query.trim().toLocaleLowerCase(locale);
   const groups=[
+    ...(term?[[t('Profile'),profileActions()]]:[]),
     [t('Display'),[
       ['sun','gold',t('Appearance and currency'),t('Theme, accent, and exchange rates'),'settingsEdit'],
       ['chart','brand',t('Customize statistics'),t('Cards and default period'),'reportPreferences'],
@@ -9625,23 +9677,40 @@ function settingsRows(query='') {
     [t('Data and access'),[
       ...(session.administration?[['shield','violet',t('Accounts'),t('Registration and account management'),'go','settings/accounts']]:[]),
       ['download','teal',t('Data'),t('Import, export, and backup'),'go','settings/data'],
-      ['shield','sky',t('Change password'),'','passwordForm'],
-      ...(rememberAvailable?[['shield','teal',t('Keep me signed in'),t(session.remembered?'On for this browser':'Off for this browser'),'rememberForm']]:[]),
       ['download','brand',t('Install app'),t('Add Money Manager to your home screen'),'installApp'],
-      signOut,
     ]],
   ];
-  const term=query.trim().toLocaleLowerCase(locale);
   return groups.map(([title,items])=>{
     const found=items.filter(([, ,name,desc])=>[title,name,desc].some(text=>text.toLocaleLowerCase(locale).includes(term)));
     return found.length?section(title)+block(found.map(item=>row(...item))):'';
   }).join('') || empty(t('No matching settings.'));
 }
+const profileName=()=>session.account?.name||S.profileName||'';
+function profileCard() {
+  const name=profileName();
+  const initials=name.match(/(?:^|\s)\p{L}\p{M}*/gu)?.slice(0,2).map(letter=>letter.trim().toLocaleUpperCase(locale)).join('');
+  const subtitle=session.account?`${t('Username')} · ${session.account.username}`:t('Profile');
+  return `<button type="button" class="card mm-profile-card" data-act="go" data-id="settings/profile">
+    <span class="mm-profile-avatar" aria-hidden="true">${initials?esc(initials):icon('family')}</span>
+    <span class="mm-profile-copy"><strong>${esc(name||t('Profile'))}</strong>${name||session.account?`<span class="mm-meta">${esc(subtitle)}</span>`:''}</span>${icon('next','mm-chev')}</button>`;
+}
+function profileActions() {
+  return [
+    ['pencil','violet',t('Change name'),profileName(),'profileNameForm'],
+    ['shield','sky',t('Change password'),'','passwordForm'],
+    ...(rememberAvailable?[['shield','teal',t('Keep me signed in'),t(session.remembered?'On for this browser':'Off for this browser'),'rememberForm']]:[]),
+    ['shield','red',t('Sign out'),'','logout'],
+  ];
+}
+function profilePage() {
+  return pageHead(t('Profile'),session.account?`${t('Username')} · ${session.account.username}`:'',iconButton('back',t('Back to Settings'),'go','settings'))
+    +block(profileActions().map(item=>row(...item)));
+}
 function settingsPage() {
   const search=owner()?`<label class="mm-settings-search">${icon('search')}<input class="field" id="mm-settings-search" type="search" aria-label="${t('Search settings')}" placeholder="${t('Search settings')}"></label>`:'';
   const release=`<p class="mm-release">${t('App version')} · <a href="https://github.com/renat2985/money-manager/releases/tag/<?= APP_RELEASE ?>" target="_blank" rel="noopener"><?= APP_RELEASE ?></a></p>`;
-  return pageHead(t('Settings'),owner()?(session.account?.name||appName()):t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
-    +search+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+release+sourceLink();
+  return pageHead(t('Settings'),owner()?'':t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
+    +search+(owner()?profileCard():'')+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+release+sourceLink();
 }
 function accountsPage() {
   const {open,count,accounts}=session.administration;
@@ -9807,7 +9876,7 @@ function render(navigation='PUSH') {
   const root=wanted.split('/')[0];
   const view = owner() && wanted.startsWith('wallets/') ? () => walletDetails(wanted.split('/')[1])
     : Object.assign(Object.create(null), {'':homePage, operations:operationsPage,budgets:budgetPage,stats:reportPage,wallets:walletPage,
-      settings:settingsPage, ...(owner()?{'settings/categories':categoriesPage,'settings/labels':labelsPage,'settings/plans':plansPage,'settings/data':dataPage}:{}),
+      settings:settingsPage, ...(owner()?{'settings/profile':profilePage,'settings/categories':categoriesPage,'settings/labels':labelsPage,'settings/plans':plansPage,'settings/data':dataPage}:{}),
       ...(session.administration?{'settings/accounts':accountsPage}:{})})[wanted] || homePage;
   const motion=currentRoute===wanted?'':pageMotion('/'+currentRoute,'/'+wanted,navigation);
   if (currentRoute!==wanted) {
@@ -10417,6 +10486,8 @@ const handlers={
   scheduleEdit:id=>transactionForm(id,'',true),
   settingsEdit:settingsForm,
   reportPreferences:reportPreferencesForm,
+  profileNameForm:()=>form(t('Change name'),'profileName','',
+    fLabel(t('Your name'),textField('displayName',profileName(),'autocomplete="name" maxlength="64" required'))),
   passwordForm:()=>form(t("Change password"),'password','',
     fLabel(t("Current password"),textField('current','','type="password" maxlength="72" autocomplete="current-password" required'))
     + fLabel(t("New password"),textField('password','','type="password" minlength="10" maxlength="72" autocomplete="new-password" required'))),
@@ -10862,6 +10933,11 @@ async function joinFromHash() {
 async function start() {
   try {
     accept(await call('state'));
+    if (history.state?.walletUpdateHidden) {
+      const {walletUpdateHidden,...state}=history.state;
+      history.replaceState(state,'');
+      transientHidden=walletUpdateHidden;
+    }
     if (await joinFromHash()) return;
     render();
   } catch (error) {
@@ -10870,11 +10946,11 @@ async function start() {
   }
 }
 const editingInput = 'input, textarea, select, [contenteditable]:not([contenteditable=false])';
+let pendingRefresh, reloadingApp=false;
 function canRefreshSession() {
-  return S.settings && !dialog.open && !pickerDialog.open && !requestBusy && !document.hidden
+  return S.settings && !dialog.open && !pickerDialog.open && !requestBusy && !reloadingApp && !document.hidden
     && !document.activeElement?.closest(editingInput);
 }
-let pendingRefresh;
 function refreshSession() {
   if (!canRefreshSession()) return Promise.resolve(false);
   if (!pendingRefresh) pendingRefresh=loadCurrentSession().finally(()=>{pendingRefresh=undefined;});
@@ -10885,8 +10961,15 @@ async function loadCurrentSession() {
   try {
     const next=await call('state');
     if (previous!==session || !canRefreshSession()) return false;
+    if (!selectionMode && /^[a-f0-9]{64}$/.test(next.appBuild) && next.appBuild!==loadedBuild) {
+      if (hidden()) history.replaceState({...history.state,walletUpdateHidden:true},'');
+      reloadingApp=true;
+      showToast(t('Updating the app…'));
+      location.reload();
+      return 'reloading';
+    }
     if (next.data?.version !== S.version || next.today !== today || next.role !== session.role || next.remembered !== session.remembered
-          || next.canEdit !== session.canEdit || next.account?.username !== session.account?.username
+          || next.canEdit !== session.canEdit || next.account?.username !== session.account?.username || next.account?.name !== session.account?.name
           || JSON.stringify(next.shared) !== JSON.stringify(session.shared)
           || JSON.stringify(next.administration) !== JSON.stringify(session.administration)) {
       accept(next);
@@ -10902,57 +10985,91 @@ async function loadCurrentSession() {
 }
 const pullStatus=document.querySelector('#mm-pull-status');
 const refreshDistance=76;
-let refreshPull;
-let refreshingByTouch=false;
-function resetRefreshPull() {
-  refreshPull=undefined;
-  if (!refreshingByTouch) pullStatus.hidden=true;
+let pageSwipe;
+let showingRefresh=false;
+function resetPageSwipe() {
+  pageSwipe=undefined;
+  app.classList.remove('mm-tab-swiping');
+  app.style.removeProperty('--tab-swipe-offset');
+  if (!showingRefresh) pullStatus.hidden=true;
 }
-async function refreshByTouch() {
-  if (refreshingByTouch || !canRefreshSession()) return;
-  refreshingByTouch=true;
+function blocksTabSwipe(target) {
+  if (target.closest('input, textarea, select, [data-sort-handle], .mm-chart-bar')) return true;
+  for (let element=target; element && element!==app; element=element.parentElement) {
+    if (element.scrollWidth>element.clientWidth+1 && /^(auto|scroll)$/.test(getComputedStyle(element).overflowX)) return true;
+  }
+  return false;
+}
+async function refreshNow() {
+  if (showingRefresh || !canRefreshSession()) return;
+  showingRefresh=true;
   pullStatus.textContent=t('Refreshing…');
   pullStatus.hidden=false;
   try {
     const refreshed=await refreshSession();
-    if (refreshed) showToast(t('Data refreshed.'));
+    if (refreshed===true) showToast(t('Data refreshed.'));
     else if (canRefreshSession()) showToast(t('Could not refresh data. Please try again.'));
   } finally {
-    refreshingByTouch=false;
+    showingRefresh=false;
     pullStatus.hidden=true;
   }
 }
 app.addEventListener('touchstart', event=>{
-  if (event.touches.length!==1) return resetRefreshPull();
-  if (refreshingByTouch || !canRefreshSession() || window.scrollY>1
-      || event.target.closest(editingInput) || scrolledAboveTop(event.target,app)) return;
+  resetPageSwipe();
+  if (event.touches.length!==1 || showingRefresh || !canRefreshSession()
+      || event.target.closest(editingInput)) return;
   const touch=event.touches[0];
-  refreshPull={id:touch.identifier,x:touch.clientX,y:touch.clientY,distance:0};
+  const tabs=[...nav.querySelectorAll('button[data-act="go"]')];
+  const index=tabs.findIndex(button=>button.dataset.id===route());
+  const insideEdges=touch.clientX>18 && touch.clientX<window.innerWidth-18;
+  const horizontal=index>=0 && insideEdges && !selectionMode && !blocksTabSwipe(event.target);
+  const vertical=window.scrollY<=1 && !scrolledAboveTop(event.target,app);
+  if (horizontal||vertical) {
+    pageSwipe={id:touch.identifier,x:touch.clientX,y:touch.clientY,tabs,index,horizontal,vertical,axis:'',distance:0};
+  }
 },{passive:true});
 app.addEventListener('touchmove', event=>{
-  if (!refreshPull) return;
+  const swipe=pageSwipe;
+  if (!swipe) return;
   const touch=event.touches[0];
-  if (event.touches.length!==1 || touch.identifier!==refreshPull.id || !canRefreshSession() || window.scrollY>1) return resetRefreshPull();
-  const distance=touch.clientY-refreshPull.y;
-  const sideways=Math.abs(touch.clientX-refreshPull.x);
-  if (distance < -8 || (sideways>12 && sideways>distance)) return resetRefreshPull();
-  refreshPull.distance=distance;
-  if (distance<12) {
-    pullStatus.hidden=true;
-    return;
+  if (event.touches.length!==1 || touch.identifier!==swipe.id || !canRefreshSession()) return resetPageSwipe();
+  const dx=touch.clientX-swipe.x, dy=touch.clientY-swipe.y;
+  if (!swipe.axis) {
+    if (Math.max(Math.abs(dx),Math.abs(dy))<12) return;
+    if (Math.abs(dx)>Math.abs(dy)*1.35) {
+      if (!swipe.horizontal || !swipe.tabs[swipe.index+(dx<0?1:-1)]) return resetPageSwipe();
+      swipe.axis='x';
+    } else if (Math.abs(dy)>Math.abs(dx)*1.35) {
+      if (!swipe.vertical || dy<0 || window.scrollY>1) return resetPageSwipe();
+      swipe.axis='y';
+    } else return;
   }
   if (event.cancelable) event.preventDefault();
-  pullStatus.textContent=distance>=refreshDistance?t('Release to refresh'):t('Pull down to refresh');
-  pullStatus.hidden=false;
+  if (swipe.axis==='x') {
+    swipe.distance=dx;
+    const offset=Math.min(34,Math.abs(dx)*.24)*Math.sign(dx);
+    app.style.setProperty('--tab-swipe-offset',offset+'px');
+    app.classList.add('mm-tab-swiping');
+  } else {
+    swipe.distance=dy;
+    pullStatus.textContent=dy>=refreshDistance?t('Release to refresh'):t('Pull down to refresh');
+    pullStatus.hidden=dy<12;
+  }
 },{passive:false});
 app.addEventListener('touchend', event=>{
-  if (!refreshPull || !Array.from(event.changedTouches).some(touch=>touch.identifier===refreshPull.id)) return;
-  const shouldRefresh=refreshPull.distance>=refreshDistance && window.scrollY<=1;
-  resetRefreshPull();
-  if (shouldRefresh) void refreshByTouch();
+  const swipe=pageSwipe;
+  if (!swipe || !Array.from(event.changedTouches).some(touch=>touch.identifier===swipe.id)) return;
+  resetPageSwipe();
+  if (!canRefreshSession()) return;
+  if (swipe.axis==='x' && Math.abs(swipe.distance)>=Math.min(96,Math.max(64,window.innerWidth*.2))) {
+    const current=swipe.tabs[swipe.index];
+    const destination=swipe.tabs[swipe.index+(swipe.distance<0?1:-1)];
+    if (current.isConnected && current.dataset.id===route()) destination?.click();
+  } else if (swipe.axis==='y' && swipe.distance>=refreshDistance && window.scrollY<=1) void refreshNow();
 },{passive:true});
-app.addEventListener('touchcancel',resetRefreshPull,{passive:true});
+app.addEventListener('touchcancel',resetPageSwipe,{passive:true});
 document.addEventListener('visibilitychange',refreshSession);
+window.addEventListener('pageshow',event=>{if(event.persisted)void refreshSession();});
 setInterval(refreshSession,60000);
 start();
 </script>

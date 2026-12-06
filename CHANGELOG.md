@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.0 · 2026-12-06
+
+- Open your profile from the card at the top of Settings. Change your display name or password, manage remembered sign-in, or sign out. In multi-account mode, the card also shows your username.
+- Swipe left or right from inside the page to switch between the bottom tabs.
+- Pull to refresh in the installed app picks up a newer version and loads the updated interface.
+
 ## v1.2.5 · 2026-12-04
 
 - Keep each label on one line in transaction and schedule forms on narrow screens.
