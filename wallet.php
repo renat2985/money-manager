@@ -2,6 +2,14 @@
 declare(strict_types=1);
 /*
  * Money Manager — AGPL-3.0-only.
+ * Copyright (C) 2026 Renat (renat2985) for the original Money Manager contributions.
+ * Original project: https://github.com/renat2985/money-manager
+ *
+ * Additional attribution term under GNU AGPL v3 section 7(b). For the
+ * original AGPL-covered Money Manager contributions owned by Renat (renat2985),
+ * preserve the copyright notice and original project URL above in the
+ * source and in the displayed legal notices of versions containing them.
+ *
  * Includes openGym frontend/src/index.css and browser UI utilities, revision e4a68a9.
  * openGym © 2026 Duarte Santos: https://github.com/DuarteSantos8/openGym
  * Money Manager modifications: PHP backend and financial UI, 2026.
@@ -680,7 +688,7 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
-const APP_RELEASE = 'v1.3.0';
+const APP_RELEASE = 'v1.3.1';
 const APP_ICON_VERSION = 2;
 const REMEMBER_LIFETIME = 30 * 86400;
 const APP_LANGUAGES = ['en','ru','lv'];
@@ -7648,6 +7656,7 @@ dialog.mm-sheet { padding-top:0; }
 .mm-release { margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); }
 .mm-release a { color:inherit; text-decoration:underline; text-underline-offset:3px; }
 .mm-release + .mm-source { margin-top:6px; }
+.mm-source a { color:inherit; text-decoration:underline; text-underline-offset:.18em; }
 #mm-pull-status { position:fixed; z-index:69; inset:calc(var(--sat) + 10px) 12px auto; width:fit-content; max-width:calc(100% - 24px);
   margin-inline:auto; padding:8px 14px; border:var(--hair) solid var(--sep); border-radius:999px; background:var(--surface-2);
   color:var(--label); font-size:var(--fs-footnote); text-align:center; box-shadow:0 4px 16px #0005; pointer-events:none; }
@@ -8897,7 +8906,7 @@ function languageLinks() {
   }).join('');
   return `<nav class="mm-language" aria-label="${t('Language')}"><span>${t('Language')}</span>${links}</nav>`;
 }
-const sourceLink = () => `<a class="mm-source" href="?source=1">${t("Source code · AGPL‑3.0")}</a>`;
+const sourceLink = () => `<footer class="mm-source"><div>© 2026 Renat (renat2985) · <a href="https://github.com/renat2985/money-manager" target="_blank" rel="noopener noreferrer">Money Manager · GitHub</a></div><a href="?source=1">${t("Source code · AGPL‑3.0")}</a></footer>`;
 const pageHead = (title,subtitle='',actions='') => `<header class="hdr"><div><h1>${esc(title)}</h1>${subtitle ? `<p class="sub">${esc(subtitle)}</p>` : ''}</div>${actions? `<div class="hdr-actions">${actions}</div>`:''}</header>`;
 const iconButton = (glyph,label,action,id='') => `<button type="button" class="iconbtn" data-act="${action}" data-id="${esc(id)}" aria-label="${esc(label)}">${icon(glyph)}</button>`;
 const btn = (label, action, id='', style='tinted sm', disabled=false) => `<button type="button" class="btn ${style}" data-act="${action}" data-id="${esc(id)}"${disabled?' disabled':''}>${esc(label)}</button>`;

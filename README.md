@@ -94,4 +94,8 @@ Use [Issues](https://github.com/renat2985/money-manager/issues/new/choose) to re
 
 ## License and credits
 
+Copyright © 2026 Renat (renat2985) for the original Money Manager contributions. [Original project repository](https://github.com/renat2985/money-manager).
+
 Money Manager is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). It includes the stylesheet and selected interface utilities and icon artwork from [openGym](https://github.com/DuarteSantos8/openGym/tree/e4a68a9), copyright © 2026 Duarte Santos. The running app links to its corresponding single-file source.
+
+The attribution term in `wallet.php`, under AGPL v3 § 7(b), requires preserving the copyright notice and original project URL in the source and displayed legal notices of versions containing these original contributions.

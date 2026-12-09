@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1 · 2026-12-09
+
+- Credit Renat (renat2985) on the sign-in and settings screens and link to the original GitHub repository. The source includes the project attribution and preserves the openGym notices.
+
 ## v1.3.0 · 2026-12-06
 
 - Open your profile from the card at the top of Settings. Change your display name or password, manage remembered sign-in, or sign out. In multi-account mode, the card also shows your username.
