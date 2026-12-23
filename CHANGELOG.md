@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.4.0 · 2026-12-23
+
+- Preview CSV imports before saving. Detect columns, review each transaction and suggested category, and adjust mappings. Category names and aliases, merchant descriptions, notes, and previous categorisations help classify entries.
+- Choose calendar weeks, months, quarters, years, rolling periods of up to 365 days, all time, or a custom date range in statistics.
+- See relative daily spending intensity on the weekly calendar.
+- Use the redesigned sign-in screen with a quick sign-out shortcut in the app, remembered appearance, and a compact installation card.
+- Switch between English, Russian, and Latvian with the globe menu on sign-in or a language picker in Settings. Touching outside the sign-in menu dismisses it.
+- Improved embedded home-screen icons and dark iOS startup screen. The app remains one self-contained PHP file with private JSON storage.
+
 ## v1.3.1 · 2026-12-09
 
 - Credit Renat (renat2985) on the sign-in and settings screens and link to the original GitHub repository. The source includes the project attribution and preserves the openGym notices.

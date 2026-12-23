@@ -2,11 +2,11 @@
 declare(strict_types=1);
 /*
  * Money Manager — AGPL-3.0-only.
- * Copyright (C) 2026 Renat (renat2985) for the original Money Manager contributions.
+ * Copyright (C) 2026 Renat K. (renat2985) for the original Money Manager contributions.
  * Original project: https://github.com/renat2985/money-manager
  *
  * Additional attribution term under GNU AGPL v3 section 7(b). For the
- * original AGPL-covered Money Manager contributions owned by Renat (renat2985),
+ * original AGPL-covered Money Manager contributions owned by Renat K. (renat2985),
  * preserve the copyright notice and original project URL above in the
  * source and in the displayed legal notices of versions containing them.
  *
@@ -688,12 +688,18 @@ const TYPES = ['expense', 'income', 'transfer'];
 const COLORS = ['brand', 'sky', 'orange', 'violet', 'pink', 'red', 'teal', 'gold'];
 const PERIODS = ['once', 'weekly', 'monthly', 'yearly'];
 const MAX_STORE = 35_000_000;
-const APP_RELEASE = 'v1.3.1';
+const APP_RELEASE = 'v1.4.0';
 const APP_ICON_VERSION = 2;
 const REMEMBER_LIFETIME = 30 * 86400;
 const APP_LANGUAGES = ['en','ru','lv'];
 const REPORT_CARDS = ['summary','comparison','cashFlow','balance','heatmap','labels','categories'];
 const REPORT_CARDS_VERSION = 2;
+const REPORT_PERIODS = [
+    'week'=>'This week', 'lastWeek'=>'Previous week', 'month'=>'This month', 'lastMonth'=>'Previous month',
+    'quarter'=>'This quarter', 'lastQuarter'=>'Previous quarter', 'year'=>'This year', 'lastYear'=>'Previous year',
+    'days7'=>'Last 7 days', 'days14'=>'Last 14 days', 'days30'=>'Last 30 days',
+    'days90'=>'Last 90 days', 'days365'=>'Last 365 days', 'all'=>'All time',
+];
 
 const BUILTIN_CATEGORIES = [
     'food'=>['Продукты','Groceries','expense','teal','basket'],
@@ -1002,6 +1008,7 @@ function categoryAliases(array $category): array
 
 header('Content-Language: ' . language());
 header('Cache-Control: no-store');
+header('X-Robots-Tag: noindex');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
@@ -1025,8 +1032,8 @@ if (($_GET['manifest'] ?? '') === '1') {
     header('Content-Type: application/manifest+json; charset=UTF-8');
     echo jsonText([
         'id'=>$path,
-        'name'=>'Money Manager',
-        'short_name'=>'Money',
+         'name'=>'MyWorld Money',
+        'short_name'=>'MyWorld Money',
         'start_url'=>$path,
         'scope'=>$path,
         'display'=>'standalone',
@@ -1037,6 +1044,29 @@ if (($_GET['manifest'] ?? '') === '1') {
             ['src'=>$path.'?app-icon=512&v='.APP_ICON_VERSION,'sizes'=>'512x512','type'=>'image/png','purpose'=>'any maskable'],
         ],
     ]);
+    exit;
+}
+
+if (($_GET['app-startup'] ?? '') === '1') {
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (!in_array($method, ['GET', 'HEAD'], true)) {
+        header('Allow: GET, HEAD');
+        http_response_code(405);
+        exit;
+    }
+    header('Content-Type: image/png');
+    header('Cache-Control: public, max-age=86400');
+    if ($method === 'GET') {
+        $width = 1170;
+        $height = 2532;
+        $chunk = static function (string $type, string $data): string {
+            return pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data));
+        };
+        echo "\x89PNG\r\n\x1a\n"
+            . $chunk('IHDR', pack('NNCCCCC', $width, $height, 8, 2, 0, 0, 0))
+            . $chunk('IDAT', gzcompress(str_repeat("\x00", (1 + 3 * $width) * $height)))
+            . $chunk('IEND', '');
+    }
     exit;
 }
 
@@ -1607,7 +1637,7 @@ function reportPreferences(array $input, array $current): array
     $reportCards = array_values(array_intersect(REPORT_CARDS, $reportCards));
     $reportCardsVersion = REPORT_CARDS_VERSION;
     $reportPeriod = pick(field($input, 'reportPeriod', 20, $current['reportPeriod'] ?? 'month'),
-        ['week','month','year','all'], 'Выберите начальный период статистики.');
+        array_keys(REPORT_PERIODS), 'Выберите начальный период статистики.');
     return compact('reportCards','reportPeriod','reportCardsVersion');
 }
 
@@ -1691,19 +1721,76 @@ function merchantKey(string $name): string
     return (string)preg_replace('/[^\p{L}]+/u', ' ', trim($name));
 }
 
-function CSVImport(array $input, array &$state): int
+function csvCategoryPatterns(array $categories): array
+{
+    $patterns = [];
+    foreach ($categories as $id => $category) {
+        if ($id === 'other') continue;
+        foreach (array_unique(categoryAliases($category)) as $name) {
+            foreach (explode('/', $name) as $alias) {
+                $words = preg_split('/[^\p{L}\p{N}]+/u', $alias, -1, PREG_SPLIT_NO_EMPTY);
+                if (!$words) continue;
+                $pattern = implode('[^\p{L}\p{N}]+', array_map(static fn($word) => preg_quote($word, '~'), $words));
+                $patterns[$id][$pattern] = '~(?<![\p{L}\p{N}])'.$pattern.'(?![\p{L}\p{N}])~iu';
+            }
+        }
+    }
+    return $patterns;
+}
+
+function csvCategory(array $in, array $categories, array $patterns, array $learned, string $type, string $name, string $note): array
+{
+    $explicit = field($in, 'categoryId');
+    if ($explicit !== '') {
+        requireInput(in_array($categories[$explicit]['type'] ?? null, [$type, 'both'], true), 'Выберите категорию операции.');
+        return [$explicit, 'manual'];
+    }
+    $categoryName = field($in, 'category', 160);
+    if ($categoryName !== '') {
+        foreach ($categories as $id => $category) {
+            if (in_array($category['type'], [$type, 'both'], true) && in_array($categoryName, categoryAliases($category), true)) {
+                return [$id, 'column'];
+            }
+        }
+    }
+    foreach (['name'=>$name, 'note'=>$note] as $source => $text) {
+        if ($text === '') continue;
+        $matches = [];
+        foreach ($patterns as $id => $aliases) {
+            if (!in_array($categories[$id]['type'], [$type, 'both'], true)) continue;
+            foreach ($aliases as $pattern) {
+                if (preg_match($pattern, $text, $match)) {
+                    $matches[$id] = $match[0];
+                    break;
+                }
+            }
+        }
+        if (count($matches) === 1) return [array_key_first($matches), $source, reset($matches)];
+        if ($matches) return ['other', 'ambiguous'];
+    }
+    $history = $learned[$type.':'.merchantKey($name)] ?? [];
+    if (count($history) === 1) return [array_key_first($history), 'history'];
+    return ['other', $history ? 'ambiguous' : 'unmatched'];
+}
+
+function CSVImport(array $input, array &$state, bool $preview = false): int|array
 {
     $wallet = field($input, 'wallet');
     $currency = wallet($state, $wallet)['currency'];
     $rows = $input['rows'] ?? null;
     requireInput(is_array($rows) && count($rows) > 0 && count($rows) <= 5000, 'В одном файле должно быть до 5 000 операций.');
-    $known = $learned = $occurrences = [];
+    $known = $learned = $occurrences = $existing = $result = [];
+    $patterns = csvCategoryPatterns($state['categories']);
     foreach ($state['transactions'] as $row) {
         foreach (array_filter([$row['importKey'] ?? '', $row['pairedImportKey'] ?? '']) as $key) {
             $known[$key] = true;
         }
         if ($row['type'] !== 'transfer' && $row['name'] !== '' && $row['category'] !== 'other') {
-            $learned[$row['type'] . ':' . merchantKey($row['name'])] = $row['category'];
+            $learned[$row['type'] . ':' . merchantKey($row['name'])][$row['category']] = true;
+        }
+        if ($preview && $row['type'] !== 'transfer' && $row['wallet'] === $wallet) {
+            $key = jsonText([$row['date'], $row['type'], $row['amount'], merchantKey($row['name'])]);
+            $existing[$key] = ($existing[$key] ?? 0) + 1;
         }
     }
     $count = 0;
@@ -1720,28 +1807,35 @@ function CSVImport(array $input, array &$state): int
             $base = hash('sha256', jsonText([$wallet,$date,$type,abs($value),$name,$note]));
             $occurrences[$base] = ($occurrences[$base] ?? 0) + 1;
             $importKey = hash('sha256', $base . ':' . $occurrences[$base]);
-            if (isset($known[$importKey])) {
+            $duplicate = isset($known[$importKey]);
+            if (!$preview && ($duplicate || ($in['skip'] ?? false) === true)) {
                 continue;
             }
-            $category = $learned[$type . ':' . merchantKey($name)] ?? 'other';
-            $categoryName = field($in, 'category', 160);
-            if ($categoryName !== '') {
-                foreach ($state['categories'] as $id => $candidate) {
-                    if (in_array($categoryName, categoryAliases($candidate), true) && in_array($candidate['type'], [$type,'both'], true)) {
-                        $category = $id;
-                        break;
-                    }
-                }
-            }
+            [$category, $reason, $matchedText] = csvCategory($in, $state['categories'], $patterns, $learned, $type, $name, $note) + [2=>''];
             $row = transaction(array_replace($in, compact('wallet','type','category'),
                 ['amount'=>formatAmount(abs($value), $currency)]), $state, [], '');
-            $state['transactions'][uid()] = $row + compact('importKey');
-            $count++;
+            if ($preview) {
+                $matchKey = jsonText([$date, $type, abs($value), merchantKey($name)]);
+                if ($duplicate && ($existing[$matchKey] ?? 0) > 0) $existing[$matchKey]--;
+                $result[] = compact('date','type','name','note','category','reason','matchedText','duplicate','matchKey') + ['amount'=>abs($value)];
+            } else {
+                $state['transactions'][uid()] = $row + compact('importKey');
+                $count++;
+            }
         } catch (InputError $error) {
-            throw new InputError(message('Строка ') . ($i + 2) . '. ' . $error->getMessage());
+            $line = is_array($in) && is_int($in['sourceLine'] ?? null) && $in['sourceLine'] >= 2 ? $in['sourceLine'] : $i + 2;
+            throw new InputError(message('Строка ') . $line . '. ' . $error->getMessage());
         }
     }
-    return $count;
+    if (!$preview) return $count;
+    foreach ($result as &$row) {
+        $key = $row['matchKey'];
+        $row['possibleDuplicate'] = !$row['duplicate'] && ($existing[$key] ?? 0) > 0;
+        if ($row['possibleDuplicate']) $existing[$key]--;
+        unset($row['matchKey']);
+    }
+    unset($row);
+    return $result;
 }
 
 function replaceLabel(array &$labels, string $old, string $new): bool
@@ -2606,6 +2700,10 @@ if (isset($_GET['api'])) {
                     return ['failure'=>['code'=>'version_conflict',
                         'error'=>'Данные изменились на другом экране. Обновите страницу и повторите.'], 'status'=>409];
                 }
+                if ($action === 'importPreview') {
+                    requireInput($role === 'owner', 'Раздел доступен владельцу.');
+                    return ['preview'=>CSVImport($input, $state, true)];
+                }
                 if ($action === 'siteSettings') {
                     if ($role !== 'owner' || $account) {
                         return ['failure'=>['code'=>'forbidden','error'=>'Раздел доступен только администратору.'], 'status'=>403];
@@ -2714,14 +2812,42 @@ if (isset($_GET['api'])) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Money Manager">
+<meta name="apple-mobile-web-app-title" content="MyWorld Money">
 <meta name="theme-color" content="#000000">
+<script>
+const walletAppearance = (() => {
+  const key = 'myworld.wallet.appearance:' + location.pathname;
+  const systemTheme = matchMedia('(prefers-color-scheme:light)');
+  const accents = <?= jsonText(COLORS) ?>;
+  const normalize = value => ({
+    theme:['dark','light','auto'].includes(value?.theme) ? value.theme : 'dark',
+    accent:accents.includes(value?.accent) ? value.accent : 'brand'
+  });
+  let saved = normalize(null);
+  try { saved = normalize(JSON.parse(localStorage.getItem(key))); } catch {}
+
+  function apply(settings, remember = false) {
+    const appearance = settings ? normalize(settings) : saved;
+    if (remember && (appearance.theme !== saved.theme || appearance.accent !== saved.accent)) {
+      saved = appearance;
+      try { localStorage.setItem(key, JSON.stringify(saved)); } catch {}
+    }
+    const light = appearance.theme === 'light' || (appearance.theme === 'auto' && systemTheme.matches);
+    document.documentElement.dataset.theme = light ? 'light' : 'dark';
+    document.documentElement.dataset.accent = appearance.accent;
+    document.querySelector('[name=theme-color]').content = light ? '#f2f2f7' : '#000000';
+  }
+  apply();
+  return { apply, systemTheme };
+})();
+</script>
 <meta name="csrf" content="<?= htmlspecialchars($csrf, ENT_QUOTES, 'UTF-8') ?>">
 <meta name="wallet-build" content="<?= walletBuild() ?>">
 <link rel="icon" type="image/png" sizes="32x32" href="?app-icon=32&amp;v=<?= APP_ICON_VERSION ?>">
 <link rel="manifest" href="?manifest=1&amp;v=<?= APP_ICON_VERSION ?>">
 <link rel="apple-touch-icon" sizes="180x180" href="?app-icon=180&amp;v=<?= APP_ICON_VERSION ?>">
-<title>Money Manager</title>
+<link rel="apple-touch-startup-image" href="?app-startup=1" media="(orientation: portrait)">
+<title>MyWorld Money</title>
 <style>
 /* ============================================================================
    openGym — design system
@@ -2774,6 +2900,7 @@ if (isset($_GET['api'])) {
   --purple:#bf5af2; --mint:#63e6e2; --brown:#ac8e68; --grey:#8e8e93;
 
   /* accent (per-account, synced) */
+  --lime-accent:#a3e635;
   --acc:  var(--green);
   --acc-2:#248a3d;
   --on-acc:#000000;
@@ -2838,6 +2965,7 @@ if (isset($_GET['api'])) {
 }
 
 :root[data-theme="light"] {
+  --lime-accent:#84cc16;
   --bg:        #f2f2f7;
   --bg-el:     #f7f7fa;
   --surface:   #ffffff;
@@ -2872,8 +3000,8 @@ if (isset($_GET['api'])) {
    glyph on a green tile turns dark with it (--on-green, below). In the light theme the fill steps to
    #84cc16, the next shade of the same lime, which still reads on white, and text takes #4a7a0e
    (4.6:1 on the page, 5.2:1 on a card). */
-:root[data-accent="brand"] { --acc:#a3e635; --acc-2:#84cc16; --on-acc:#0c0e12; --knob-ring:rgba(0,0,0,.28); --green:#a3e635; --on-green:#0c0e12 }
-:root[data-theme="light"][data-accent="brand"] { --acc:#84cc16; --acc-2:#65a30d; --green:#84cc16; --green-ink:#4a7a0e; --win-ink:#4a7a0e }
+:root[data-accent="brand"] { --acc:var(--lime-accent); --acc-2:#84cc16; --on-acc:#0c0e12; --knob-ring:rgba(0,0,0,.28); --green:var(--lime-accent); --on-green:#0c0e12 }
+:root[data-theme="light"][data-accent="brand"] { --acc-2:#65a30d; --green-ink:#4a7a0e; --win-ink:#4a7a0e }
 /* the other accents: Apple's system colours, so a recolour never looks off-system */
 :root[data-accent="lime"]  { --acc:var(--green);  --acc-2:#248a3d; --on-acc:#000 }
 :root[data-accent="sky"]   { --acc:var(--blue);   --acc-2:#0060df; --on-acc:#fff }
@@ -7605,6 +7733,7 @@ button.mm-stat-line:active { background:var(--surface-2); }
 .mm-picker-value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .mm-picker-chevron { flex:none; color:var(--label-2); }
 .mm-picker-swatch { display:block; flex:none; width:19px; height:19px; border-radius:50%; background:var(--mm-color,var(--acc)); }
+.mm-accent-swatch[data-color="brand"] { --mm-color:var(--lime-accent); }
 .mm-picker-sheet .lrow.mm-picker-option { min-height:49px; width:100%; text-align:start; }
 .mm-picker-sheet .lrow-m { min-width:0; overflow-wrap:anywhere; }
 .mm-picker-sheet .lrow[aria-pressed=true] { background:color-mix(in srgb,var(--acc) 10%,var(--surface)); }
@@ -7632,16 +7761,65 @@ dialog.mm-sheet { position:fixed; inset:auto 0 0; margin:0 auto; width:100%; max
 dialog.mm-sheet:not(.mm-sheet-scrolled) { touch-action:pan-x pan-down pinch-zoom; }
 dialog.mm-sheet::backdrop { background:rgba(0,0,0,.5); backdrop-filter:blur(2px); }
 html:has(dialog[open]) { overflow:hidden; }
-dialog.mm-sheet { padding-top:0; }
-.mm-sheet-handle { padding:8px 0; touch-action:none; cursor:grab; }
+dialog.mm-sheet { padding-top:0; overscroll-behavior-y:none; }
+.mm-sheet-handle { position:sticky; top:0; z-index:2; padding:8px 0; touch-action:none; cursor:grab; background:inherit; }
 .mm-sheet-handle .grab { margin:0 auto; }
 .mm-sheet-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:13px; }
 .mm-sheet-head h3 { margin:0; }
+.mm-sheet-head h3:focus { outline:none; }
 .mm-receipt { display:block; max-width:100%; max-height:320px; border-radius:var(--r); margin-top:7px; }
 .mm-receipt + .mm-check { margin-top:8px; }
-.mm-login { padding-top:clamp(32px,15vh,112px); }
+.mm-login { padding-top:clamp(22px,7vh,76px); }
+.mm-login-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.login-language { position:relative; flex:none; z-index:8; }
+.login-language-trigger { display:flex; align-items:center; justify-content:center; gap:5px; min-height:44px; padding:0 10px; border-radius:24px; background:var(--surface); color:var(--label); cursor:pointer; list-style:none; font-size:var(--fs-footnote); font-weight:600; }
+.login-language-trigger svg { width:20px; height:20px; flex:none; }
+.login-language-trigger[aria-expanded="true"] { background:var(--surface-2); color:var(--acc-ink); }
+.login-language-trigger:focus-visible, .login-language-options :is(a,button):focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+.login-language-options { position:absolute; inset-inline-end:0; top:calc(100% + 7px); display:grid; width:176px; padding:5px; background:var(--surface-2); border-radius:var(--r-card); box-shadow:0 8px 26px rgb(0 0 0 / 28%), 0 0 0 1px color-mix(in srgb,var(--label) 10%,transparent); }
+.login-language-options[hidden] { display:none!important; }
+.login-language-trigger, .login-language-options :is(a,button) { touch-action:manipulation; cursor:pointer; }
+.login-language-options :is(a,button) { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; padding:8px 12px; border-radius:var(--r-sm); color:var(--label); background:transparent; font:inherit; font-size:var(--fs-subhead); text-align:start; text-decoration:none; }
+.login-language-options :is(a,button):hover { background:var(--surface); }
+.login-language-options [aria-current="true"] { color:var(--acc-ink); background:var(--acc-soft); }
+.login-language-options [aria-current="true"]::after { content:""; display:block; width:6px; height:11px; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg); margin-inline-end:2px; }
+.mm-login-emblem {
+  position:relative; display:grid; place-items:center; width:108px; height:91px;
+  margin-bottom:12px; color:var(--acc-ink);
+}
+.mm-login-emblem > span {
+  display:grid; place-items:center; width:76px; height:76px; border-radius:24px;
+  border:1px solid var(--acc-line); background:linear-gradient(135deg,var(--acc-soft),var(--surface));
+  box-shadow:0 7px 35px var(--acc-soft); transform:rotate(-8deg);
+}
+.mm-login-emblem > span > .icn { width:37px; height:37px; }
+.mm-login-emblem > .icn { position:absolute; inset-inline-end:3px; inset-block-start:4px; transform:rotate(12deg); }
+.mm-login-emblem > .icn:last-child {
+  inset-inline-end:4px; inset-block: auto 3px; width:17px; height:17px; color:var(--blue-ink,var(--blue));
+}
+.mm-login .mm-form label:not(.mm-check) { gap:7px; }
+.mm-login input.field {
+  min-height:47px; border:1px solid transparent; border-radius:var(--r);
+  padding:10px 12px; background:var(--surface-2); color:var(--label);
+  font-size:1rem; letter-spacing:normal;
+}
+.mm-login input.field:focus { box-shadow:none; }
+.mm-login input.field:focus-visible { outline:2px solid var(--acc); outline-offset:3px; }
 .mm-login .btn { margin-top:4px; }
-.mm-login-install { margin:9px 3px 4px; }
+.app-install-banner { margin-top:12px; padding:12px; }
+.app-install-content { display:grid; grid-template-columns:46px minmax(0,1fr) auto; align-items:center; gap:10px; }
+.app-install-content img { display:block; border-radius:12px; }
+.app-install-copy { min-width:0; }
+.card .app-install-copy h2 { margin:0; color:var(--label); font-size:var(--fs-body); font-weight:600; line-height:1.25; overflow-wrap:anywhere; }
+.app-install-copy .mm-hint { margin:3px 0 0; line-height:1.35; }
+.mm-login .app-install-action { margin-top:0; }
+.btn.app-install-action { width:auto; min-height:44px; padding:8px 10px; gap:5px; white-space:nowrap; font-size:var(--fs-subhead); border-radius:var(--r-sm); }
+.app-install-action .icn { width:17px; height:17px; flex:none; }
+@media(max-width:400px) {
+  .app-install-content { grid-template-columns:46px minmax(0,1fr); }
+  .btn.app-install-action { grid-column:1/-1; width:100%; }
+}
+@media(display-mode:standalone) { .app-install-banner { display:none!important; } }
 .mm-install { display:grid; gap:13px; }
 .mm-install-icon { flex:none; border-radius:12px; }
 .mm-install-steps { padding:12px 14px; border-radius:var(--r-card); background:var(--surface); }
@@ -7649,10 +7827,8 @@ dialog.mm-sheet { padding-top:0; }
 .mm-install-steps ol { padding-inline-start:1.35rem; }
 .mm-install-steps li { padding-inline-start:3px; margin-block:7px; color:var(--label-2); font-size:var(--fs-subhead); }
 .mm-install-steps li:last-child { margin-bottom:0; }
-.mm-language { display:flex; align-items:center; flex-wrap:wrap; gap:9px; margin:15px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); }
-.mm-language a { display:inline-flex; align-items:center; min-height:40px; padding:4px 11px; border-radius:var(--r); color:var(--label); background:var(--surface); }
-.mm-language a[aria-current] { color:var(--acc-ink); background:color-mix(in srgb,var(--acc) 13%,var(--surface)); }
 .mm-source { display:block; margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); width:fit-content; }
+.mm-app-switch { display:inline-flex; min-height:44px; margin-top:12px; }
 .mm-release { margin:16px 3px 4px; color:var(--label-2); font-size:var(--fs-footnote); }
 .mm-release a { color:inherit; text-decoration:underline; text-underline-offset:3px; }
 .mm-release + .mm-source { margin-top:6px; }
@@ -7726,9 +7902,9 @@ export function dismissesOnRelease({ delta, vy, height }) {
  * Whether anything between the touched element and the sheet is scrolled away from its top:
  * then the pull belongs to that scroll, and the sheet stays where it is.
  */
-export function scrolledAboveTop(target, sheet) {
+export function scrolledAboveTop(target, sheet, tolerance = 0) {
   for (let el = target; el && el !== sheet?.parentNode; el = el.parentNode) {
-    if (el.nodeType === 1 && el.scrollTop > 0) return true
+    if (el.nodeType === 1 && el.scrollTop > tolerance) return true
     if (el === sheet) break
   }
   return false
@@ -7902,6 +8078,17 @@ const russian = {
   "Week": "Неделя",
   "Month": "Месяц",
   "Year": "Год",
+  "This month": "Этот месяц",
+  "Previous month": "Прошлый месяц",
+  "This quarter": "Этот квартал",
+  "Previous quarter": "Прошлый квартал",
+  "This year": "Этот год",
+  "Previous year": "Прошлый год",
+  "Last 7 days": "Последние 7 дней",
+  "Last 14 days": "Последние 14 дней",
+  "Last 30 days": "Последние 30 дней",
+  "Last 90 days": "Последние 90 дней",
+  "Last 365 days": "Последние 365 дней",
   "All time": "Всё время",
   "Statistics period": "Период статистики",
   "By category": "По категориям",
@@ -7930,6 +8117,7 @@ const russian = {
   "Back to Budgets": "Назад к бюджетам",
   "App version": "Версия приложения",
   "Appearance and currency": "Внешний вид и валюта",
+  "App accent": "Цвет приложения",
   "Theme, accent, and exchange rates": "Тема, цвет и курсы",
   "Change password": "Изменить пароль",
   "Change name": "Изменить имя",
@@ -8048,6 +8236,31 @@ const russian = {
   "Skip": "Пропустить",
   "rows. Check the columns before importing.": "строк. Проверьте столбцы перед импортом.",
   "Map the required date and amount columns.": "Сопоставьте обязательные столбцы даты и суммы.",
+  "Date and amount must use different columns.": "Выберите разные столбцы для даты и суммы.",
+  "Preview import": "Предпросмотр импорта",
+  "Detect columns again": "Распознать столбцы заново",
+  "Save these columns and filters for this file format": "Запомнить столбцы и фильтры для этого формата",
+  "Skip matching rows": "Пропустить подходящие строки",
+  "Both conditions must match when two are set.": "Если заданы два условия, должны совпасть оба.",
+  "Equals": "Равно",
+  "Choose a column and a value for each filter.": "Укажите столбец и значение для каждого условия.",
+  "Skip column": "Столбец для пропуска",
+  "Based on the category column": "По столбцу категории",
+  "Based on the name": "По названию",
+  "Based on the note": "По заметке",
+  "Based on past transactions": "По прошлым операциям",
+  "Several categories match": "Подходят несколько категорий",
+  "No category suggested": "Категория не определена",
+  "Already imported": "Уже импортировано",
+  "Possible duplicate": "Возможный дубль",
+  "Include in the import": "Добавить при импорте",
+  "In this import": "К импорту",
+  "Skipped by filter": "Пропущено по фильтру",
+  "Needs review": "Требует проверки",
+  "Back to columns": "Вернуться к столбцам",
+  "Previous": "Назад",
+  "Next": "Далее",
+  "Select at least one row to import.": "Отметьте хотя бы одну строку для импорта.",
   "The file contains no income or expenses to import.": "В файле нет доходов или расходов для импорта.",
   "Choose an image up to 20 MB.": "Выберите фото размером до 20 МБ.",
   "Choose a smaller image.": "Выберите фото меньшего размера.",
@@ -8089,6 +8302,9 @@ const russian = {
   "App name": "Название приложения",
   "Cancel selection": "Отменить выбор",
   "Install app": "Установить приложение",
+  "MyWorld Money on your Home Screen": "MyWorld Money на главном экране",
+  "Open your finances with one tap.": "Открывайте свои финансы одним касанием.",
+  "Install": "Установить",
   "Add Money Manager to your home screen": "Добавить Money Manager на главный экран",
   "Open this page in Safari and tap Share.": "Откройте страницу в Safari и нажмите «Поделиться».",
   "Choose Add to Home Screen.": "Выберите «На экран „Домой“».",
@@ -8315,6 +8531,17 @@ const latvian = {
   "Week": "Nedēļa",
   "Month": "Mēnesis",
   "Year": "Gads",
+  "This month": "Šis mēnesis",
+  "Previous month": "Iepriekšējais mēnesis",
+  "This quarter": "Šis ceturksnis",
+  "Previous quarter": "Iepriekšējais ceturksnis",
+  "This year": "Šis gads",
+  "Previous year": "Iepriekšējais gads",
+  "Last 7 days": "Pēdējās 7 dienas",
+  "Last 14 days": "Pēdējās 14 dienas",
+  "Last 30 days": "Pēdējās 30 dienas",
+  "Last 90 days": "Pēdējās 90 dienas",
+  "Last 365 days": "Pēdējās 365 dienas",
   "All time": "Viss periods",
   "Statistics period": "Statistikas periods",
   "By category": "Pa kategorijām",
@@ -8343,6 +8570,7 @@ const latvian = {
   "Back to Budgets": "Atpakaļ uz budžetiem",
   "App version": "Lietotnes versija",
   "Appearance and currency": "Izskats un valūta",
+  "App accent": "Lietotnes akcenta krāsa",
   "Theme, accent, and exchange rates": "Tēma, akcenta krāsa un valūtu kursi",
   "Change password": "Mainīt paroli",
   "Change name": "Mainīt vārdu",
@@ -8461,6 +8689,31 @@ const latvian = {
   "Skip": "Izlaist",
   "rows. Check the columns before importing.": "rindas. Pirms importēšanas pārbaudiet kolonnas.",
   "Map the required date and amount columns.": "Norādiet nepieciešamās datuma un summas kolonnas.",
+  "Date and amount must use different columns.": "Datumam un summai norādiet atšķirīgas kolonnas.",
+  "Preview import": "Priekšskatīt importu",
+  "Detect columns again": "Noteikt kolonnas vēlreiz",
+  "Save these columns and filters for this file format": "Saglabāt kolonnas un filtrus šim faila formātam",
+  "Skip matching rows": "Izlaist nosacījumiem atbilstošās rindas",
+  "Both conditions must match when two are set.": "Ja norādīti divi nosacījumi, jāizpildās abiem.",
+  "Equals": "Vienāds ar",
+  "Choose a column and a value for each filter.": "Katram filtram izvēlieties kolonnu un vērtību.",
+  "Skip column": "Kolonna filtrēšanai",
+  "Based on the category column": "Pēc kategorijas kolonnas",
+  "Based on the name": "Pēc nosaukuma",
+  "Based on the note": "Pēc piezīmes",
+  "Based on past transactions": "Pēc iepriekšējiem darījumiem",
+  "Several categories match": "Atbilst vairākas kategorijas",
+  "No category suggested": "Kategorija nav noteikta",
+  "Already imported": "Jau importēts",
+  "Possible duplicate": "Iespējams dublikāts",
+  "Include in the import": "Iekļaut importā",
+  "In this import": "Importēšanai",
+  "Skipped by filter": "Izlaistas pēc filtra",
+  "Needs review": "Jāpārbauda",
+  "Back to columns": "Atpakaļ pie kolonnām",
+  "Previous": "Atpakaļ",
+  "Next": "Tālāk",
+  "Select at least one row to import.": "Atlasiet vismaz vienu importējamo rindu.",
   "The file contains no income or expenses to import.": "Failā nav importējamu ienākumu vai izdevumu.",
   "Choose an image up to 20 MB.": "Izvēlieties attēlu līdz 20 MB.",
   "Choose a smaller image.": "Izvēlieties mazāku attēlu.",
@@ -8502,6 +8755,9 @@ const latvian = {
   "App name": "Lietotnes nosaukums",
   "Cancel selection": "Atcelt atlasi",
   "Install app": "Instalēt lietotni",
+  "MyWorld Money on your Home Screen": "MyWorld Money sākuma ekrānā",
+  "Open your finances with one tap.": "Atveriet savas finanses ar vienu pieskārienu.",
+  "Install": "Instalēt",
   "Add Money Manager to your home screen": "Pievienojiet Money Manager sākuma ekrānam",
   "Open this page in Safari and tap Share.": "Atveriet šo lapu pārlūkā Safari un pieskarieties kopīgošanas pogai.",
   "Choose Add to Home Screen.": "Izvēlieties iespēju pievienot sākuma ekrānam.",
@@ -8618,6 +8874,8 @@ const periods = {once:t("Once"),weekly:t("Weekly"),monthly:t("Monthly"),yearly:t
 const categoryIconChoices = Object.entries(<?= jsonText(CATEGORY_ICONS) ?>).map(([id,label])=>({id,label:t(label)}));
 const aliases = {home:'house',settings:'gear',search:'magnifier',back:'chevronLeft',next:'chevronRight',close:'xmark',spark:'sparkles'};
 const financeIcons = {
+  globe:'<circle cx="12" cy="12" r="8.2"/><path d="M3.8 12h16.4M12 3.8c2.1 2.2 3.2 5.1 3.2 8.2s-1.1 6-3.2 8.2c-2.1-2.2-3.2-5.1-3.2-8.2s1.1-6 3.2-8.2Z"/>',
+  lock:'<rect x="5.5" y="10" width="13" height="10" rx="2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10m-4 4v2"/>',
   grip:'<path d="M9 6h.01m6 0h.01M9 12h.01m6 0h.01M9 18h.01m6 0h.01" stroke-width="2.7"/>',
   wallet:'<rect x="3.5" y="6" width="17" height="13" rx="2.6"/><path d="M4.6 6 16 3.8M20.5 10.1h-5.3a2.4 2.4 0 0 0 0 4.8h5.3m-4.9-2.4h.1"/>',
   card:'<rect x="3.5" y="5.5" width="17" height="13" rx="2.4"/><path d="M3.5 9.5h17M6.5 15h4"/>',
@@ -8665,7 +8923,8 @@ const icon = (name, extra='') => `<svg class="icn ${extra}" viewBox="0 0 24 24" 
 const obj = value => Object.entries(value || {});
 const choices = value => Object.entries(value).map(([id,label]) => ({id,label}));
 const currencyChoices = Object.keys(scales).map(id => ({id,label:id}));
-const colorChoices = colors.map((id,i)=>({id,label:colorNames[i]}));
+const accentChoices = colors.map((id,i)=>({id,label:colorNames[i]}));
+const colorChoices = accentChoices.map(item=>item.id==='brand'?{...item,label:t('App accent')}:item);
 const formatMajor = (number, code) => new Intl.NumberFormat(locale, {style:'currency',currency:code, maximumFractionDigits:scales[code],minimumFractionDigits:Math.min(scales[code],2)}).format(number);
 const decimal = (n, code) => (Number(n || 0) / 10 ** scales[code]).toFixed(scales[code]);
 let session = {role:'login'};
@@ -8693,14 +8952,13 @@ let transientHidden;
 let toastTimer;
 let submitter;
 let requestBusy = false;
-const userTheme = matchMedia('(prefers-color-scheme:light)');
 const standaloneMode=matchMedia('(display-mode: standalone)');
 let installPrompt;
 let installedHere=false;
 
 function syncInstallButtons() {
   const installed=installedHere||standaloneMode.matches||navigator.standalone===true;
-  document.querySelectorAll('[data-act=installApp]').forEach(button=>button.hidden=installed);
+  document.querySelectorAll('[data-act=installApp], .app-install-banner').forEach(element=>element.hidden=installed);
 }
 window.addEventListener('beforeinstallprompt',event=>{
   event.preventDefault();
@@ -8754,13 +9012,9 @@ async function installApp() {
 }
 
 function theme() {
-  const {theme='dark',accent='brand'} = S.settings || {};
-  const effective = theme === 'auto' ? (userTheme.matches ? 'light' : 'dark') : theme;
-  document.documentElement.dataset.theme = effective;
-  document.documentElement.dataset.accent = accent;
-  document.querySelector('[name=theme-color]').content = effective === 'light' ? '#f2f2f7' : '#000000';
+  walletAppearance.apply(S.settings, session.role === 'owner');
 }
-userTheme.addEventListener('change',()=>{theme();paintBalanceTrends();});
+walletAppearance.systemTheme.addEventListener('change',()=>{theme();paintBalanceTrends();});
 const owner = () => session.role === 'owner';
 const canEdit = () => owner() || session.canEdit === true;
 const rowList = key => obj(S[key]);
@@ -8897,17 +9151,32 @@ function accept(response) {
   document.title=appName();
   theme();
 }
-const appName = () => S.settings?.appName || 'Money Manager';
-function languageLinks() {
-  const links=[['en','English'],['ru','Русский'],['lv','Latviešu']].map(([code,label])=>{
-    const url=new URL(location.href);
-    url.searchParams.set('lang',code);
-    return `<a href="${esc(url.href)}" lang="${code}" ${code===language?'aria-current="true"':''}>${label}</a>`;
-  }).join('');
-  return `<nav class="mm-language" aria-label="${t('Language')}"><span>${t('Language')}</span>${links}</nav>`;
+const appName = () => S.settings?.appName || 'MyWorld Money';
+const languageOptions=[['en','English'],['ru','Русский'],['lv','Latviešu']];
+const languageName=()=>languageOptions.find(([code])=>code===language)?.[1]||'English';
+function languageUrl(code) {
+  const url=new URL(location.href);
+  url.searchParams.set('lang',code);
+  return url.href;
 }
-const sourceLink = () => `<footer class="mm-source"><div>© 2026 Renat (renat2985) · <a href="https://github.com/renat2985/money-manager" target="_blank" rel="noopener noreferrer">Money Manager · GitHub</a></div><a href="?source=1">${t("Source code · AGPL‑3.0")}</a></footer>`;
-const pageHead = (title,subtitle='',actions='') => `<header class="hdr"><div><h1>${esc(title)}</h1>${subtitle ? `<p class="sub">${esc(subtitle)}</p>` : ''}</div>${actions? `<div class="hdr-actions">${actions}</div>`:''}</header>`;
+function loginLanguageMenu() {
+  const links=languageOptions.map(([code,label])=>`<a href="${esc(languageUrl(code))}" lang="${code}" ${code===language?'aria-current="true"':''}>${label}</a>`).join('');
+  return `<div class="login-language"><button type="button" class="login-language-trigger" aria-expanded="false" aria-controls="login-language-options" aria-label="${esc(t('Language'))} (${language.toUpperCase()})">${icon('globe')}<span>${language.toUpperCase()}</span></button><nav id="login-language-options" class="login-language-options" aria-label="${esc(t('Language'))}" hidden>${links}</nav></div>`;
+}
+function languageSettings() {
+  showDialog(t('Language'),block(languageOptions.map(([code,label])=>row('globe','sky',label,'','changeLanguage',code,
+    code===language?icon('checkCircle','lrow-k'):'<span></span>','',code===language))));
+}
+function changeLanguage(code) {
+  if (!languageOptions.some(([id])=>id===code)) return;
+  dialog.close();
+  if (code!==language) location.assign(languageUrl(code));
+}
+const sourceLink = () => `<footer class="mm-source"><div>© 2026 Renat K. (renat2985) · <a href="https://github.com/renat2985/money-manager" target="_blank" rel="noopener noreferrer">Money Manager · GitHub</a></div><a href="?source=1">${t("Source code · AGPL‑3.0")}</a></footer>`;
+const pageHead = (title,subtitle='',actions='') => {
+  if (S.settings && !route().includes('/')) actions+=iconButton('lock',t('Sign out'),'quickLogout');
+  return `<header class="hdr"><div><h1>${esc(title)}</h1>${subtitle ? `<p class="sub">${esc(subtitle)}</p>` : ''}</div>${actions? `<div class="hdr-actions">${actions}</div>`:''}</header>`;
+};
 const iconButton = (glyph,label,action,id='') => `<button type="button" class="iconbtn" data-act="${action}" data-id="${esc(id)}" aria-label="${esc(label)}">${icon(glyph)}</button>`;
 const btn = (label, action, id='', style='tinted sm', disabled=false) => `<button type="button" class="btn ${style}" data-act="${action}" data-id="${esc(id)}"${disabled?' disabled':''}>${esc(label)}</button>`;
 const section = (title,action='') => `<div class="mm-section mm-between"><h2>${esc(title)}</h2>${action}</div>`;
@@ -8949,7 +9218,7 @@ function seg(items, on, action) {
 function pickerIcon(name,item) {
   if (!item) return '';
   if (name==='icon') return mini(item.id,'brand');
-  if (['accent','color'].includes(name)) return `<span class="mm-picker-swatch" data-color="${esc(item.id)}" aria-hidden="true"></span>`;
+  if (['accent','color'].includes(name)) return `<span class="mm-picker-swatch${name==='accent'?' mm-accent-swatch':''}" data-color="${esc(item.id)}" aria-hidden="true"></span>`;
   if (item.icon) return mini(item.icon,item.color);
   if (name==='kind') return mini(walletGlyph[item.id]||'wallet','brand');
   if (name==='theme') return mini(item.id==='light'?'sun':item.id==='dark'?'moon':'settings','sky');
@@ -8999,12 +9268,13 @@ function openPicker(trigger) {
   activePicker={trigger,wrapper,name,items,multiple,values};
   const search=items.length>8||['category','categories','label'].includes(name);
   pickerDialog.innerHTML=`<div class="mm-sheet-handle" aria-hidden="true"><div class="grab"></div></div>
-    <div class="mm-sheet-head"><h3 id="mm-picker-title">${esc(title)}</h3><button class="iconbtn" data-picker-close autofocus aria-label="${t('Close')}">${icon('close')}</button></div>
+    <div class="mm-sheet-head"><h3 id="mm-picker-title" tabindex="-1" autofocus>${esc(title)}</h3><button class="iconbtn" data-picker-close aria-label="${t('Close')}">${icon('close')}</button></div>
     ${search?`<div class="picker-search kb-lift"><input class="field" type="search" data-picker-search aria-label="${t('Search options')}" placeholder="${t('Search options')}"></div>`:''}
     <div class="sect-b" data-picker-rows></div>
     ${multiple?`<div class="mm-picker-footer"><button type="button" class="btn primary" data-picker-done>${t('Done')}</button></div>`:''}`;
   renderPickerRows();
   pickerDialog.showModal();
+  pickerDialog.querySelector("#mm-picker-title").focus({preventScroll:true});
   pickerDialog.scrollTop=0;
   updateKeyboardInset();
 }
@@ -9125,14 +9395,21 @@ function homePage() {
   const end=shift(start,6);
   if (!day) day=today;
   const period=weekOffset===0?t("This week"):`${human(start)} – ${human(end)}`;
-  const days=[t("Mon"),t("Tue"),t("Wed"),t("Thu"),t("Fri"),t("Sat"),t("Sun")].map((label,i)=>{
-    const date=shift(start,i);
-    const has=timebox(date,date).length>0;
-    return `<button type="button" class="wday ${date===today?'today':''} ${day===date?'on':''}" data-act="day" data-id="${date}" aria-pressed="${day===date}"><div class="lbl">${label}</div><div class="num">${Number(date.slice(8))}</div><div class="dot ${has?'done':''}"></div></button>`;
-  }).join('');
   const c=S.settings.base;
+  const dates=Array.from({length:7},(_,i)=>shift(start,i));
+  const weekRows=new Map(dates.map(date=>[date,[]]));
+  for (const item of timebox(start,end)) weekRows.get(item[1].date).push(item);
+  const spendingFor=rows=>summed(rows.filter(([,entry])=>entry.type==='expense'),c);
+  const dailySpending=dates.map(date=>spendingFor(weekRows.get(date)));
+  const peak=!hidden() && dailySpending.every(Number.isFinite) ? Math.max(...dailySpending) : 0;
+  const days=[t("Mon"),t("Tue"),t("Wed"),t("Thu"),t("Fri"),t("Sat"),t("Sun")].map((label,i)=>{
+    const date=dates[i];
+    const has=weekRows.get(date).length>0;
+    const opacity=peak ? (0.3+0.7*dailySpending[i]/peak).toFixed(2) : '1';
+    return `<button type="button" class="wday ${date===today?'today':''} ${day===date?'on':''}" data-act="day" data-id="${date}" aria-pressed="${day===date}"><div class="lbl">${label}</div><div class="num">${Number(date.slice(8))}</div><div class="dot ${has?'done':''}" style="opacity:${opacity}" aria-hidden="true"></div></button>`;
+  }).join('');
   const have=wallets().length>0;
-  const dayRows=timebox(day,day);
+  const dayRows=weekRows.get(day) || timebox(day,day);
   const preview=[];
   for (const [,entry] of dayRows) {
     const category=S.categories[entry.category];
@@ -9145,7 +9422,7 @@ function homePage() {
   const art=`<span class="mm-snapshot-art" aria-hidden="true">${preview.map(a=>mini(a.glyph,a.color)).join('')}</span>`;
   const amounts=wallets().map(([id,w])=>convert(balance(id),w.currency,c));
   const wealth = owner() && amounts.every(x=>x!==null) ? amounts.reduce((a,b)=>a+b,0) : null;
-  const daySpent=summed(dayRows.filter(([,t])=>t.type==='expense'),c);
+  const daySpent=spendingFor(dayRows);
   const month=monthStart(today);
   const monthEnd=shift(monthShift(today,1),-1);
   const income=summed(timebox(month,monthEnd,'income'),c);
@@ -9300,7 +9577,21 @@ const reportCards=[
 ];
 const dayCount=(start,end)=>Math.max(0,Math.round((dateObj(end)-dateObj(start))/DAY_MS)+1);
 const toDate=(end)=>end<today?end:today;
-const reportPeriodOptions=()=>choices({week:t('Week'),month:t('Month'),year:t('Year'),all:t('All time')});
+const reportPeriodOptions=()=>Object.entries(<?= jsonText(REPORT_PERIODS) ?>).map(([id,label])=>({id,label:t(label)}));
+const calendarReportPeriods={
+  week:['week',0],lastWeek:['week',-1],month:['month',0],lastMonth:['month',-1],
+  quarter:['quarter',0],lastQuarter:['quarter',-1],year:['year',0],lastYear:['year',-1],
+};
+function calendarReportBounds(unit,date,offset) {
+  if (unit==='week') {
+    const from=shift(monday(date),offset*7);
+    return [from,shift(from,6)];
+  }
+  const months={month:1,quarter:3,year:12}[unit];
+  const monthIndex=Number(date.slice(5,7))-1;
+  const from=monthShift(date,offset*months-monthIndex%months);
+  return [from,shift(monthShift(from,months),-1)];
+}
 function reportBuckets(from,to,limit=12) {
   const length=dayCount(from,to);
   const number=Math.min(limit,length);
@@ -9365,15 +9656,16 @@ function summaryAnalytics(from,to,currency,rows) {
     </div></section>`;
 }
 function comparisonBounds(from,to) {
-  const elapsed=dayCount(from,toDate(to));
+  const end=toDate(to);
+  const elapsed=dayCount(from,end);
   if (!elapsed || statRange==='all') return null;
-  let previous;
-  if (statRange==='month') previous=monthShift(from,-1);
-  else if (statRange==='year') previous=(Number(from.slice(0,4))-1)+'-01-01';
-  else if (statRange==='week') previous=shift(from,-7);
-  else previous=shift(from,-elapsed);
+  const calendar=calendarReportPeriods[statRange];
+  const [previous,previousEnd]=calendar
+    ? calendarReportBounds(calendar[0],from,-1)
+    : [shift(from,-elapsed),shift(from,-1)];
   if (previous<'1900-01-01') return null;
-  const days=Math.min(elapsed,dayCount(previous,shift(from,-1)));
+  if (end===to) return {from,to:end,previous,previousEnd};
+  const days=Math.min(elapsed,dayCount(previous,previousEnd));
   return {from,to:shift(from,days-1),previous,previousEnd:shift(previous,days-1)};
 }
 function comparisonAnalytics(from,to,currency,rows) {
@@ -9576,9 +9868,10 @@ function reportBounds() {
     const all=txs().filter(([,t])=>matches(statsWallet,t.wallet,t.to));
     return [all.at(-1)?.[1].date||today,all[0]?.[1].date>today?all[0][1].date:today];
   }
-  if (statRange==='week') return [monday(today),shift(monday(today),6)];
-  if (statRange==='year') return [today.slice(0,4)+'-01-01',today.slice(0,4)+'-12-31'];
-  return [monthStart(today),shift(monthShift(today,1),-1)];
+  const days=statRange.match(/^days(7|14|30|90|365)$/);
+  if (days) return [shift(today,1-Number(days[1])),today];
+  const [unit,offset]=calendarReportPeriods[statRange]||calendarReportPeriods.month;
+  return calendarReportBounds(unit,today,offset);
 }
 function reportPage() {
   const [from,to]=reportBounds();
@@ -9669,6 +9962,7 @@ function settingsRows(query='') {
   const signOut=['shield','red',t('Sign out'),'','logout'];
   if (!owner()) return block([
     ...(session.workspace?[row('back','sky',t('My account'),'','openShared'),row('link','orange',t('Remove from my account'),'','leaveShareForm')]:[]),
+    row('globe','sky',t('Language'),languageName(),'languageSettings'),
     row(...signOut),
   ]);
   const term=query.trim().toLocaleLowerCase(locale);
@@ -9676,6 +9970,7 @@ function settingsRows(query='') {
     ...(term?[[t('Profile'),profileActions()]]:[]),
     [t('Display'),[
       ['sun','gold',t('Appearance and currency'),t('Theme, accent, and exchange rates'),'settingsEdit'],
+      ['globe','sky',t('Language'),languageName(),'languageSettings'],
       ['chart','brand',t('Customize statistics'),t('Cards and default period'),'reportPreferences'],
     ]],
     [t('Finance management'),[
@@ -9718,8 +10013,10 @@ function profilePage() {
 function settingsPage() {
   const search=owner()?`<label class="mm-settings-search">${icon('search')}<input class="field" id="mm-settings-search" type="search" aria-label="${t('Search settings')}" placeholder="${t('Search settings')}"></label>`:'';
   const release=`<p class="mm-release">${t('App version')} · <a href="https://github.com/renat2985/money-manager/releases/tag/<?= APP_RELEASE ?>" target="_blank" rel="noopener"><?= APP_RELEASE ?></a></p>`;
+  const pressureLink=<?= is_file(__DIR__.'/pressure.php')?'true':'false' ?>
+    ?`<a class="btn ghost sm mm-app-switch" href="pressure.php" target="_self">${icon('heart')}MyWorld Pressure</a>`:'';
   return pageHead(t('Settings'),owner()?'':t('Guest access'),iconButton('back',t('Back to Home'),'go',''))
-    +search+(owner()?profileCard():'')+`<div id="mm-settings-results">${settingsRows()}</div>`+languageLinks()+release+sourceLink();
+    +search+(owner()?profileCard():'')+`<div id="mm-settings-results">${settingsRows()}</div>`+pressureLink+release+sourceLink();
 }
 function accountsPage() {
   const {open,count,accounts}=session.administration;
@@ -9840,7 +10137,14 @@ function dataPage() {
   ]);
 }
 
-let registering=false;
+let registering=location.hash==='#register';
+function installPromotion() {
+  return `<section class="card app-install-banner"><div class="app-install-content">
+    <img class="mm-install-icon" src="?app-icon=180&amp;v=<?= APP_ICON_VERSION ?>" width="46" height="46" alt="">
+    <div class="app-install-copy"><h2>${esc(t('MyWorld Money on your Home Screen'))}</h2><p class="mm-hint">${esc(t('Open your finances with one tap.'))}</p></div>
+    <button class="btn tinted sm app-install-action" type="button" data-act="installApp" aria-label="${esc(t('Install app'))}" aria-haspopup="dialog">${icon('download')}<span>${esc(t('Install'))}</span></button>
+  </div></section>`;
+}
 function renderLogin(error='') {
   document.body.classList.add('no-tabbar');
   nav.hidden=true;
@@ -9848,7 +10152,9 @@ function renderLogin(error='') {
   const register=session.registrationOpen && registering;
   const title=register?t('Create account'):setup?t('Save and sign in'):t('Sign in');
   const invitation=session.accounts && location.hash.startsWith('#invite=');
-  app.innerHTML=`<article class="page mm-page mm-login">${pageHead('Money Manager',setup?t("Set up Money Manager"):t("Personal finances"))}
+  app.innerHTML=`<article class="page mm-page mm-login">
+   <div class="mm-login-top"><div class="mm-login-emblem" aria-hidden="true"><span>${icon('wallet')}</span>${icon('spark')}${icon('chart')}</div>${loginLanguageMenu()}</div>
+   ${pageHead('MyWorld Money',setup?t("Set up Money Manager"):t("Personal finances"))}
    <section class="card"><form class="mm-form" id="login" data-account-action="${register?'register':'login'}">
    ${invitation?`<p class="mm-hint">${t(session.registrationOpen?'Sign in or create an account to add this shared wallet.':'Sign in to add this shared wallet.')}</p>`:''}
    ${register?fLabel(t('Your name'),textField('displayName','','autocomplete="name" maxlength="64" required')):''}
@@ -9857,12 +10163,29 @@ function renderLogin(error='') {
    <label>${setup||register?t("Create a password"):t("Password")}<input class="field" name="password" type="password" autocomplete="${setup||register?'new-password':'current-password'}" minlength="${setup||register?10:1}" maxlength="72" required></label>
    <p class="mm-error" role="alert">${esc(error)}</p><button class="btn primary" type="submit">${title}</button>
    ${session.registrationOpen?btn(register?t('Back to sign in'):t('Create account'),'toggleSignup','','tinted'):''}
-   </form></section>${languageLinks()}<div class="mm-login-install">${btn(t('Install app'),'installApp','','tinted sm')}</div>${sourceLink()}</article>`;
+   </form></section>${installPromotion()}${sourceLink()}</article>`;
   syncInstallButtons();
+}
+function finishSignOut(result) {
+  accept(result);
+  resetFilters();
+  registering=false;
+  if (dialog.open) dialog.close();
+  const url=new URL(location.href);
+  url.searchParams.delete('workspace');
+  url.hash='';
+  history.replaceState({},'',url);
+  render();
+  window.scrollTo(0,0);
+  const title=app.querySelector('.mm-login h1');
+  if (title) {
+    title.tabIndex=-1;
+    title.focus({preventScroll:true});
+  }
 }
 function route() {
   const hash=location.hash.slice(1);
-  return hash.startsWith('invite=')?'':hash;
+  return hash.startsWith('invite=')||hash==='register'?'':hash;
 }
 function routeTrail() {
   const trail=history.state?.walletTrail;
@@ -9987,9 +10310,10 @@ window.visualViewport?.addEventListener('scroll',updateKeyboardInset);
 function showDialog(title,content) {
   const opening=!dialog.open;
   if (opening) submitter=document.activeElement;
-  dialog.innerHTML=`<div class="mm-sheet-handle" aria-hidden="true"><div class="grab"></div></div><div class="mm-sheet-head"><h3 id="mm-dialog-title">${esc(title)}</h3>${iconButton('close',t("Close"),'close')}</div>${content}`;
+  dialog.innerHTML=`<div class="mm-sheet-handle" aria-hidden="true"><div class="grab"></div></div><div class="mm-sheet-head"><h3 id="mm-dialog-title" tabindex="-1" autofocus>${esc(title)}</h3>${iconButton('close',t("Close"),'close')}</div>${content}`;
   labelPickers(dialog);
   if (opening) dialog.showModal();
+  dialog.querySelector("#mm-dialog-title").focus({preventScroll:true});
   dialog.scrollTop=0;
   updateKeyboardInset();
 }
@@ -10194,7 +10518,7 @@ function settingsForm() {
   form(t("Appearance and currency"),'settings','',
     fLabel(t('App name'),textField('appName',s.appName,'maxlength="60" placeholder="Money Manager"'))
     + fLabel(t("Theme"),choose('theme',choices({dark:t("Dark"),light:t("Light"),auto:t("System")}),s.theme))
-    + fLabel(t("Accent"),choose('accent',colorChoices,s.accent))
+    + fLabel(t("Accent"),choose('accent',accentChoices,s.accent))
     + fLabel(t("Base currency"),choose('base',currencyChoices,s.base))
     + check('hidden',t("Hide amounts on launch"),s.hidden)
     + `<p class="mm-hint">${t("Enter the value of 1 EUR in each wallet currency for your total balance and reports.")}</p>`
@@ -10235,20 +10559,21 @@ function showInvitation(token,readOnly) {
 }
 function importForm() {
   if (!wallets().length) { walletForm('','import'); return; }
-  form(t("Import CSV"),'import','',
+  csvDraft=null;
+  form(t("Import CSV"),'importPreview','',
     fLabel(t("Wallet"),choose('wallet',walletChoices(),''))
     + fLabel(t("CSV file"),fileField('file','.csv,text/csv','required'))
     + `<p class="mm-hint">${t("Date and amount are required. Negative amounts are expenses. You can map the columns manually.")}</p>`
-    + '<div data-csv-map></div>',t("Import"));
+    + '<div data-csv-map></div>',t("Preview import"));
 }
 const csvNames={
   date:['Дата','date','booking date','transaction date','дата операции','datums','grāmatošanas datums'],
   amount:['Сумма','amount','sum','total','сумма операции','summa'],
-  name:['Название','name','payee','merchant','description','details','описание','nosaukums','saņēmējs','maksājuma mērķis'],
+  name:['Название','name','payee','merchant','from/to','description','details','описание','nosaukums','saņēmējs','maksājuma mērķis'],
   currency:['Валюта','currency','ccy','valūta'],
   type:['Тип','type','transaction type','tips','veids','darījuma veids'],
   category:['Категория','category','kategorija'],
-  note:['Заметка','note','notes','comment','piezīme'],
+  note:['Заметка','note','notes','comment','details','piezīme'],
   labels:['Метки','labels','tags','теги','atzīmes']
 };
 const csvFieldLabels={date:t('Date'),amount:t('Amount'),name:t('Name'),currency:t('Currency'),
@@ -10283,26 +10608,46 @@ function readCSV(text) {
   if (result.length<2 || result[0].length<2) throw new Error(t("Check the CSV header and rows."));
   return result;
 }
-async function inspectCSV(el) {
+const normalizeCSVHeader=value=>value.trim().toLocaleLowerCase(locale);
+const csvFilterIndices=[1,2];
+const csvProfileKey=header=>'myworld.csv.'+location.pathname+':'+(session.account?.username||'owner')+':'+JSON.stringify(header.map(normalizeCSVHeader));
+let csvDraft=null;
+async function inspectCSV(el, reset=false) {
   const box=el.querySelector('[data-csv-map]');
   box.innerHTML='';
   if (!el.elements.file.files[0]) return;
   const file=el.elements.file.files[0];
   if (file.size>2_500_000) throw new Error(t("The CSV must be smaller than 2.5 MB."));
   const [header,...data]=readCSV(await file.text());
+  if (file!==el.elements.file.files[0]) return;
+  let profile;
+  try { profile=JSON.parse(localStorage.getItem(csvProfileKey(header))); } catch {}
   const mapping=header.map((name,index)=>({id:String(index),label:name||(t("Column ")+(index+1))}));
-  box.innerHTML=`<p class="mm-hint">${data.length} ${t("rows. Check the columns before importing.")}</p><div class="mm-grid2">${obj(csvNames).map(([field,names])=>{
-    const normalized=names.map(s=>s.toLocaleLowerCase(locale));
-    const i=header.findIndex(name=>normalized.includes(name.toLocaleLowerCase(locale)));
-    return fLabel(csvFieldLabels[field],choose('col_'+field,[firstChoice(t("Skip")),...mapping],i>=0?String(i):''));
-  }).join('')}</div>`;
+  const options=[firstChoice(t("Skip")),...mapping];
+  const used=new Set();
+  const columns=obj(csvNames).map(([field,names])=>{
+    const detected=names.map(normalizeCSVHeader).map(alias=>header.findIndex((name,index)=>!used.has(index)&&normalizeCSVHeader(name)===alias)).find(index=>index>=0);
+    if (detected!==undefined) used.add(detected);
+    const suggested=detected===undefined?'':String(detected);
+    return fLabel(csvFieldLabels[field],choose('col_'+field,options,(reset?null:profile?.columns?.[field])??suggested));
+  }).join('');
+  const filters=csvFilterIndices.map(i=>`<div class="mm-grid2">${
+    fLabel(t("Skip column"),choose('filter_'+i,options,profile?.filters?.[i-1]?.column||''))
+  }${fLabel(t("Equals"),textField('equals_'+i,profile?.filters?.[i-1]?.value||'','maxlength="80"'))}</div>`).join('');
+  box.innerHTML=`<div class="mm-form"><p class="mm-hint">${data.length} ${t("rows. Check the columns before importing.")}</p>
+    <div class="mm-grid2">${columns}</div>${btn(t("Detect columns again"),'resetCSVMapping','','ghost sm')}
+    <details><summary>${t("Skip matching rows")}</summary><div class="mm-form mm-gap">${filters}
+    <p class="mm-hint">${t("Both conditions must match when two are set.")}</p></div></details>
+    ${check('saveCSVProfile',t("Save these columns and filters for this file format"),Boolean(profile))}</div>`;
+  box.querySelector('details').open=Boolean(profile?.filters?.some(rule=>rule.column!==''));
   labelPickers(box);
+  if (profile?.wallet && !reset) updatePicker(el.elements.wallet,walletChoices(),profile.wallet);
 }
 function csvDate(raw) {
   const iso=raw.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})(?:\b|T)/);
   if (iso) return [iso[1],iso[2].padStart(2,'0'),iso[3].padStart(2,'0')].join('-');
-  const eu=raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/);
-  if (eu) return [eu[3],eu[2].padStart(2,'0'),eu[1].padStart(2,'0')].join('-');
+  const eu=raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})\b/);
+  if (eu) return [eu[3].length===2?'20'+eu[3]:eu[3],eu[2].padStart(2,'0'),eu[1].padStart(2,'0')].join('-');
   return raw;
 }
 function csvAmount(raw) {
@@ -10318,13 +10663,22 @@ async function mappedCSV(el) {
   if (!file || file.size>2_500_000 || !el.elements.col_date?.value || !el.elements.col_amount?.value) {
     throw new Error(t("Map the required date and amount columns."));
   }
-  const rows=readCSV(await file.text()).slice(1);
-  let skipped=0;
+  if (el.elements.col_date.value===el.elements.col_amount.value) throw new Error(t("Date and amount must use different columns."));
+  const [header,...rows]=readCSV(await file.text());
+  const wallet=el.elements.wallet.value;
+  const columns=Object.fromEntries(Object.keys(csvNames).map(key=>[key,el.elements['col_'+key].value]));
+  const filters=csvFilterIndices.map(i=>({column:el.elements['filter_'+i].value,value:el.elements['equals_'+i].value.trim()}));
+  if (filters.some(rule=>Boolean(rule.column)!==Boolean(rule.value))) throw new Error(t("Choose a column and a value for each filter."));
+  const activeFilters=filters.filter(rule=>rule.column!=='');
+  let skipped=0, filtered=0;
   const result=[];
-  for (const raw of rows) {
-    const row={};
-    for (const key of Object.keys(csvNames)) {
-      const col=el.elements['col_'+key].value;
+  for (const [index,raw] of rows.entries()) {
+    if (activeFilters.length&&activeFilters.every(rule=>normalizeCSVHeader(raw[Number(rule.column)]||'')===normalizeCSVHeader(rule.value))) {
+      filtered++;
+      continue;
+    }
+    const row={sourceLine:index+2};
+    for (const [key,col] of obj(columns)) {
       if (col!=='') row[key]=raw[Number(col)] || '';
     }
     const kind=(row.type || '').toLocaleLowerCase(locale).replace(/[_-]/g,' ');
@@ -10337,7 +10691,75 @@ async function mappedCSV(el) {
     result.push(row);
   }
   if (!result.length) throw new Error(t("The file contains no income or expenses to import."));
-  return {rows:result,skipped};
+  return {rows:result,skipped,filtered,header,profile:{wallet,columns,filters}};
+}
+const csvReasons={column:'Based on the category column',name:'Based on the name',note:'Based on the note',
+  history:'Based on past transactions',ambiguous:'Several categories match',unmatched:'No category suggested'};
+const csvPageSize=20;
+const csvNeedsReview=item=>!item.duplicate&&(item.possibleDuplicate||(!item.edited&&['ambiguous','unmatched'].includes(item.reason)));
+function showCSVPreview(map,mapped,preview,version) {
+  csvDraft={map,mapped,version,preview:preview.map(item=>({...item,include:!item.duplicate&&!item.possibleDuplicate})),page:0,review:false};
+  map.hidden=true;
+  const form=document.createElement('form');
+  form.className='mm-form';
+  form.dataset.action='import';
+  form.innerHTML=`<p class="mm-error" role="alert"></p><p class="mm-hint" data-csv-summary role="status"></p>
+    <div class="mm-actions">${btn(t("Back to columns"),'csvBack','','ghost sm')}
+    ${btn(t("Needs review"),'csvReview')}</div><div class="mm-form" data-csv-items></div>
+    <div class="mm-between" data-csv-pages></div><button class="btn primary" type="submit">${t("Import")}</button>`;
+  dialog.append(form);
+  dialog.querySelector('#mm-dialog-title').textContent=t("Preview import");
+  csvDraft.form=form;
+  renderCSVPreview();
+  dialog.scrollTop=0;
+  dialog.querySelector('#mm-dialog-title').focus({preventScroll:true});
+}
+function updateCSVSummary() {
+  const {preview,mapped,form}=csvDraft;
+  form.querySelector('[data-csv-summary]').textContent=[
+    t("In this import")+' · '+preview.filter(item=>item.include).length,
+    t("Needs review")+' · '+preview.filter(csvNeedsReview).length,
+    t("Already imported")+' · '+preview.filter(item=>item.duplicate).length,
+    ...(mapped.filtered?[t("Skipped by filter")+' · '+mapped.filtered]:[])
+  ].join('   ');
+}
+function renderCSVPreview() {
+  const draft=csvDraft;
+  const {form,preview,review,mapped}=draft;
+  const visible=preview.map((item,index)=>({item,index})).filter(({item})=>!review||csvNeedsReview(item));
+  const pages=Math.max(1,Math.ceil(visible.length/csvPageSize));
+  draft.page=Math.min(Math.max(0,draft.page),pages-1);
+  const currency=S.wallets[mapped.profile.wallet].currency;
+  const items=form.querySelector('[data-csv-items]');
+  items.innerHTML=visible.slice(draft.page*csvPageSize,(draft.page+1)*csvPageSize).map(({item,index})=>{
+    const status=item.duplicate?t("Already imported"):item.possibleDuplicate?t("Possible duplicate"):'';
+    const reason=item.edited?'':(csvReasons[item.reason]?t(csvReasons[item.reason]):'')+(item.matchedText?' · '+item.matchedText:'');
+    return `<article class="card mm-form"><div><strong>${esc(item.name||typeNames[item.type])}</strong>
+      <div class="mm-hint">${esc(item.date+' · '+(item.type==='expense'?'−':'+')+money(item.amount,currency))}</div>
+      ${item.note?'<div class="mm-hint">'+esc(item.note)+'</div>':''}</div>
+      ${item.duplicate?'':fLabel(t("Category"),choose('csv_category_'+index,catChoices(item.type),item.category))}
+      <div class="mm-hint" data-csv-reason="${index}">${esc([status,reason].filter(Boolean).join(' · '))}</div>
+      ${item.duplicate?'':check('csv_include_'+index,t("Include in the import"),item.include)}</article>`;
+  }).join('') || empty(t("No transactions found."));
+  form.querySelector('[data-act=csvReview]').setAttribute('aria-pressed',String(review));
+  form.querySelector('[data-csv-pages]').innerHTML=pages>1
+    ?btn(t("Previous"),'csvPage','-1','ghost sm',draft.page===0)
+      +`<span class="mm-hint">${draft.page+1} / ${pages}</span>`
+      +btn(t("Next"),'csvPage','1','ghost sm',draft.page===pages-1)
+    :'';
+  labelPickers(items);
+  updateCSVSummary();
+}
+function changeCSVPreview(field) {
+  const matched=field.name.match(/^csv_(category|include)_(\d+)$/);
+  if (!matched) return;
+  const item=csvDraft.preview[Number(matched[2])];
+  if (matched[1]==='category') {
+    item.category=field.value;
+    item.edited=true;
+    csvDraft.form.querySelector('[data-csv-reason="'+matched[2]+'"]').textContent=item.possibleDuplicate?t("Possible duplicate"):'';
+  } else item.include=field.checked;
+  updateCSVSummary();
 }
 function exportCSV() {
   const safe=v=>{
@@ -10450,6 +10872,7 @@ function showChartHistory(context) {
   go('operations');
 }
 const handlers={
+  languageSettings, changeLanguage,
   installApp,
   siteSettingsForm,
   accountActions,
@@ -10556,13 +10979,71 @@ const handlers={
   deleteScheduleForm:id=>confirmForm(t("Delete schedule?"), t("Existing transactions will remain in your history."), 'deleteSchedule',id),
   revokeForm:id=>confirmForm(t("Revoke access?"), t("The link will no longer grant access to this wallet."), 'revoke',id,t("Revoke")),
   logout:()=>confirmForm(t("Sign out?"), t("You’ll need your password or a guest link to sign in again."), 'logout','',t("Sign out")),
+  quickLogout:async(_,button)=>{
+    if(requestBusy)return;
+    requestBusy=true;
+    button.disabled=true;
+    try {finishSignOut(await saveChange({action:'logout',version:S.version}));}
+    finally {requestBusy=false;button.disabled=false;}
+  },
   importForm,
+  resetCSVMapping:async(_,button)=>{
+    const form=button.form;
+    await inspectCSV(form,true);
+    form.querySelector('.mm-error').textContent='';
+    form.querySelector('[data-act=resetCSVMapping]')?.focus({preventScroll:true});
+  },
+  csvBack:()=>{
+    const {map,form}=csvDraft;
+    form.remove();
+    map.hidden=false;
+    csvDraft=null;
+    const heading=dialog.querySelector('#mm-dialog-title');
+    heading.textContent=t("Import CSV");
+    heading.focus({preventScroll:true});
+    dialog.scrollTop=0;
+  },
+  csvReview:()=>{csvDraft.review=!csvDraft.review;csvDraft.page=0;renderCSVPreview();},
+  csvPage:id=>{csvDraft.page+=Number(id);renderCSVPreview();csvDraft.form.querySelector('[data-csv-summary]').scrollIntoView({block:'start'});},
   export:exportCSV,
   backup:()=>download(apiUrl('backup')),
   restoreForm:()=>form(t("Restore from JSON"),'restore','',
     fLabel(t("Backup file"),fileField('file','.json,application/json','required'))
     + check('confirmed',t("Replace current financial data and revoke guest links"),false),t("Restore"))
 };
+function setLoginLanguageOpen(menu, open) {
+  menu.querySelector('.login-language-trigger').setAttribute('aria-expanded', String(open));
+  menu.querySelector('.login-language-options').hidden = !open;
+}
+function closeLoginLanguageOutside(event) {
+  const menu = document.querySelector('.login-language');
+  if (menu && !menu.contains(event.target)) setLoginLanguageOpen(menu, false);
+}
+// A touch on non-interactive page content may never produce a click in iOS Safari.
+document.addEventListener('touchstart', closeLoginLanguageOutside, {capture:true, passive:true});
+document.addEventListener('pointerdown', closeLoginLanguageOutside, {capture:true, passive:true});
+document.addEventListener('click', event => {
+  const menu = document.querySelector('.login-language');
+  if (!menu) return;
+  const trigger = menu.querySelector('.login-language-trigger');
+  if (trigger.contains(event.target)) {
+    setLoginLanguageOpen(menu, trigger.getAttribute('aria-expanded') !== 'true');
+  } else if (event.target.closest('.login-language-options [aria-current="true"]')) {
+    event.preventDefault();
+    setLoginLanguageOpen(menu, false);
+    trigger.focus({preventScroll:true});
+  } else if (!menu.contains(event.target)) {
+    setLoginLanguageOpen(menu, false);
+  }
+});
+document.addEventListener('keydown', event => {
+  const menu = document.querySelector('.login-language');
+  if (event.key === 'Escape' && menu && !menu.querySelector('.login-language-options').hidden) {
+    event.preventDefault();
+    setLoginLanguageOpen(menu, false);
+    menu.querySelector('.login-language-trigger').focus({preventScroll:true});
+  }
+});
 document.addEventListener('click',async event=>{
   const trigger=event.target.closest('.mm-picker-trigger');
   if (trigger) {
@@ -10659,27 +11140,37 @@ dialog.addEventListener('close',()=>{
 function enableSheetSwipe(sheet) {
   let drag, dismissTimer;
   let blockClick=false;
-  const noDrag='input, textarea, select, [contenteditable], [data-sort-handle]';
+  const noDrag='input[type=range], [role=slider], [data-sort-handle]';
+  const mouseEditable='input, textarea, select, [contenteditable]';
+  const topTolerance=1;
+  const syncScroll=()=>sheet.classList.toggle('mm-sheet-scrolled',sheet.scrollTop>topTolerance);
 
   function begin(target,point,id,kind) {
     if (dismissTimer) return;
     drag=undefined;
     blockClick=false;
-    if (requestBusy || target.closest(noDrag) || scrolledAboveTop(target,sheet)) return;
+    syncScroll();
+    const fromHandle=Boolean(target.closest('.mm-sheet-handle'));
+    if (requestBusy || target.closest(noDrag) || (kind==='mouse' && target.closest(mouseEditable))
+      || (!fromHandle && scrolledAboveTop(target,sheet,topTolerance))) return;
     const {clientX:x,clientY:y}=point;
     const bounds=sheet.getBoundingClientRect();
     if (x<bounds.left || x>bounds.right || y<bounds.top || y>bounds.bottom) return;
-    drag={id,kind,x,y,lastY:y,time:performance.now(),vy:0,delta:0,locked:false};
+    drag={id,kind,x,y,fromHandle,lastY:y,time:performance.now(),vy:0,delta:0,locked:false};
   }
   function move(event,point) {
+    if (requestBusy || (drag.kind==='touch' && !event.cancelable)) return finish(false);
     const dy=point.clientY-drag.y;
     if (!drag.locked) {
       const dx=Math.abs(point.clientX-drag.x);
-      if (dx<10 && Math.abs(dy)<10) return;
-      if (dy<=dx*1.2 || scrolledAboveTop(event.target,sheet)) {
-        drag=undefined;
+      if (drag.kind==='touch' && dy>=4 && dy>dx*1.2 && dy<10) {
+        if (!drag.fromHandle && scrolledAboveTop(event.target,sheet,topTolerance)) return finish(false);
+        // Claim the initial downward movement before the browser starts a scroll.
+        event.preventDefault();
         return;
       }
+      if (dx<10 && Math.abs(dy)<10) return;
+      if (dy<=dx*1.2 || (!drag.fromHandle && scrolledAboveTop(event.target,sheet,topTolerance))) return finish(false);
       drag.locked=true;
       blockClick=true;
       if (drag.kind==='mouse') sheet.setPointerCapture(drag.id);
@@ -10723,8 +11214,10 @@ function enableSheetSwipe(sheet) {
     move(event,touch);
   },{passive:false});
   sheet.addEventListener('touchend',event=>{
-    if (drag?.kind==='touch' && Array.from(event.changedTouches).some(touch=>touch.identifier===drag.id)) finish(true);
-  });
+    if (drag?.kind!=='touch' || !Array.from(event.changedTouches).some(touch=>touch.identifier===drag.id)) return;
+    if (drag.locked && event.cancelable) event.preventDefault();
+    finish(true);
+  },{passive:false});
   sheet.addEventListener('touchcancel',()=>{if (drag?.kind==='touch') finish(false);});
   sheet.addEventListener('pointerdown',event=>{
     if (event.pointerType==='mouse' && event.button===0) begin(event.target,event,event.pointerId,'mouse');
@@ -10741,7 +11234,8 @@ function enableSheetSwipe(sheet) {
   sheet.addEventListener('pointerup',endMouse);
   sheet.addEventListener('pointercancel',endMouse);
   sheet.addEventListener('lostpointercapture',endMouse);
-  sheet.addEventListener('scroll',()=>sheet.classList.toggle('mm-sheet-scrolled',sheet.scrollTop>0),{passive:true});
+  sheet.addEventListener('scroll',syncScroll,{passive:true});
+  sheet.addEventListener('toggle',syncScroll);
   sheet.addEventListener('click',event=>{
     if (!blockClick || !event.detail) return;
     event.preventDefault();
@@ -10808,10 +11302,11 @@ document.addEventListener('change',async event=>{
   if (el.dataset.action==='budget' && ['wallets','categories','period'].includes(field.name)) updateBudget(el);
   if (field.name==='mode') for (const box of el.querySelectorAll('[data-bulk]')) box.hidden=box.dataset.bulk!==field.value;
   if (field.name==='photo') await scanReceipt(el);
-  if (el.dataset.action==='import'&&field.name==='file') {
+  if (el.dataset.action==='importPreview'&&field.name==='file') {
     try {await inspectCSV(el);el.querySelector('.mm-error').textContent='';}
     catch (error) {el.querySelector('.mm-error').textContent=error.message;}
   }
+  if (csvDraft?.form===el) changeCSVPreview(field);
 });
 window.addEventListener('popstate',()=>{
   if (pickerDialog.open) pickerDialog.close();
@@ -10864,9 +11359,18 @@ document.addEventListener('submit',async event=>{
       payload.ids=Array.from(selected);
       if (payload.mode==='combine') payload.action='combineTransfers';
     }
-    if (action==='import') {
+    if (action==='importPreview') {
       const mapped=await mappedCSV(el);
-      payload.rows=mapped.rows;
+      const result=await saveChange({action,version:payload.version,wallet:mapped.profile.wallet,rows:mapped.rows});
+      if (el.isConnected&&dialog.open) showCSVPreview(el,mapped,result.preview,payload.version);
+      return;
+    }
+    if (action==='import') {
+      const {mapped,preview}=csvDraft;
+      if (!preview.some(item=>item.include)) throw new Error(t("Select at least one row to import."));
+      payload.wallet=mapped.profile.wallet;
+      payload.version=csvDraft.version;
+      payload.rows=mapped.rows.map((row,index)=>({...row,skip:!preview[index].include,categoryId:preview[index].category}));
       skipped=mapped.skipped;
     }
     if (action==='restore') {
@@ -10885,6 +11389,18 @@ document.addEventListener('submit',async event=>{
       location.replace(workspaceUrl(''));
       return;
     }
+    if (action==='logout') {
+      finishSignOut(result);
+      return;
+    }
+    if (action==='import') {
+      const {header,profile}=csvDraft.mapped;
+      try {
+        const key=csvProfileKey(header);
+        if (csvDraft.map.elements.saveCSVProfile?.checked) localStorage.setItem(key,JSON.stringify(profile));
+        else localStorage.removeItem(key);
+      } catch {}
+    }
     accept(result);
     if (login && session.accounts) {
       if (currentWorkspace()) history.replaceState({},'',workspaceUrl(''));
@@ -10893,9 +11409,8 @@ document.addEventListener('submit',async event=>{
     }
     if ((action==='renameLabel'||action==='deleteLabel') && labelFilter===payload.label) labelFilter=payload.name?.trim() || '';
     if (action==='reportPreferences') statRange=S.settings.reportPeriod;
-    if (action==='bulk'||action==='restore'||action==='logout') resetFilters();
+    if (action==='bulk'||action==='restore') resetFilters();
     if (dialog.open) dialog.close();
-    if (action==='logout') history.replaceState({},'',location.pathname);
     if (action==='wallet' && followWallet) {
       const follow=followWallet;
       followWallet='';
@@ -10908,7 +11423,7 @@ document.addEventListener('submit',async event=>{
     if (result.token) showInvitation(result.token,result.readOnly);
     else if (action==='import') showToast(t("Imported: ")+result.imported+(skipped?t(" · transfers skipped: ")+skipped:''));
     else if (action==='resetAccountPassword') showToast(t('User password updated.'));
-    else if (!login && action!=='logout') showToast(t("Saved."));
+    else if (!login) showToast(t("Saved."));
   } catch (error) {
     errorEl.textContent=error.message;
     if (error.code==='auth_required' && session.role==='owner') {
@@ -11003,7 +11518,7 @@ function resetPageSwipe() {
   if (!showingRefresh) pullStatus.hidden=true;
 }
 function blocksTabSwipe(target) {
-  if (target.closest('input, textarea, select, [data-sort-handle], .mm-chart-bar')) return true;
+  if (target.closest('input, textarea, select, [data-sort-handle], .pressure-point, .mm-chart-bar')) return true;
   for (let element=target; element && element!==app; element=element.parentElement) {
     if (element.scrollWidth>element.clientWidth+1 && /^(auto|scroll)$/.test(getComputedStyle(element).overflowX)) return true;
   }

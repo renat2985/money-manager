@@ -31,13 +31,13 @@ Mobile screens shown with demo data. Click any screenshot to open the full-size 
 - Track income, expenses, and transfers across cash, cards, savings, credit, and crypto wallets. Use manual exchange rates to combine balances across currencies.
 - Create categories, labels, and notes. Attach receipt photos, search transaction history, and edit multiple entries at once.
 - Set recurring or date-range budgets with daily allowances and visual spending thresholds. Schedule one-off and recurring payments.
-- Review spending and income by category, wallet, and period. The phone-first interface has illustrated pickers, a weekly calendar, and light and dark themes.
+- Review spending and income by category, wallet, and period. Select calendar weeks, months, quarters, years, rolling periods, all time, or a custom range. The weekly calendar highlights relative daily spending intensity.
 - Share a wallet through a revocable guest link. Import and export CSV, and download or restore a full JSON backup.
 - In multi-account mode, anyone can create a personal account. A wallet shared with that account appears under **Wallets → Shared with you**.
 - Open the profile card at the top of **Settings** to change your display name or password, manage remembered sign-in, or sign out. **Keep me signed in** remembers your sign-in on that browser for 30 days over HTTPS.
 - Use the app in English by default. Switch to Latvian or Russian on the sign-in screen or under Settings. The browser remembers your choice.
 
-Bank statements can be imported from CSV with column mapping and duplicate detection for repeat imports. Receipt text recognition is optional.
+Bank statements can be imported from CSV with column mapping and duplicate detection for repeat imports. Review a preview before saving, check category suggestions based on category names, aliases, merchant descriptions, notes, and past categorisations, and adjust mappings or categories as needed. Receipt text recognition is optional.
 
 ## Self-hosting
 
@@ -73,7 +73,7 @@ To share a wallet, open it and choose **Sharing → Invite**. The recipient open
 
 ## Install on your phone
 
-Open the app over HTTPS and choose **Settings → Install app**. You can also find the button on the sign-in screen.
+Open the app over HTTPS and choose **Settings → Install app**. The sign-in screen also has an installation card. Use the globe button to change the language, or open **Settings → Language** after signing in.
 
 - **Android** — confirm installation when Chrome prompts you. You can also install from Chrome’s menu.
 - **iPhone and iPad** — open the app in Safari, tap **Share → Add to Home Screen**, then enable **Open as Web App** if the option appears. Tap **Add**.
@@ -94,7 +94,7 @@ Use [Issues](https://github.com/renat2985/money-manager/issues/new/choose) to re
 
 ## License and credits
 
-Copyright © 2026 Renat (renat2985) for the original Money Manager contributions. [Original project repository](https://github.com/renat2985/money-manager).
+Copyright © 2026 Renat K. (renat2985) for the original Money Manager contributions. [Original project repository](https://github.com/renat2985/money-manager).
 
 Money Manager is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). It includes the stylesheet and selected interface utilities and icon artwork from [openGym](https://github.com/DuarteSantos8/openGym/tree/e4a68a9), copyright © 2026 Duarte Santos. The running app links to its corresponding single-file source.
 
